@@ -1,0 +1,34 @@
+# Preflight checklist: multirotor
+
+This checklist is a plain text file that you can edit. A line with ! is required. A line with a number is checked against its limit.
+
+## Site and weather
+- [ ] ! The site permits this flight: airspace, people, animals
+- [ ] ! Ground wind speed <= 8 m/s
+- [ ] Rain, fog and low temperature considered
+- [ ] Someone knows where you are flying
+
+## Frame
+- [ ] ! Arms, landing gear and screws are tight
+- [ ] ! Propellers undamaged, right side up and on the correct motors
+- [ ] Nothing loose can reach a propeller
+- [ ] Payload is in the same position as when the CG was measured
+
+## Power
+- [ ] ! Voltage of each cell >= 4.1 V
+- [ ] ! Battery is strapped and cannot slide
+- [ ] Connectors and wires are undamaged
+- [ ] Radio battery >= 60 %
+
+## Power on
+- [ ] ! Vehicle is level, and the displayed attitude agrees
+- [ ] ! Satellites >= 10
+- [ ] ! Home position is set to the takeoff point
+- [ ] ! Failsafe action for loss of radio is set
+- [ ] Return altitude is above all obstacles
+- [ ] Logging is active
+
+## Just before takeoff
+- [ ] ! Everyone is clear of the vehicle
+- [ ] ! Manual override switch tested
+- [ ] Short hover first: sound, vibration, drift

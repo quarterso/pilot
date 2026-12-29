@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<openrocket version="1.9" creator="Pilot">
+  <rocket>
+    <name>First rocket</name>
+    <motorconfiguration configid="c6-5" default="true"><stage number="0" active="true"/></motorconfiguration>
+    <referencetype>maximum</referencetype>
+    <subcomponents>
+      <stage>
+        <name>Rocket</name>
+        <subcomponents>
+          <nosecone>
+            <name>Nose</name>
+            <finish>smooth</finish>
+            <material type="bulk" density="1250.0">PLA, printed</material>
+            <length>0.12</length>
+            <thickness>0.0016</thickness>
+            <shape>ogive</shape>
+            <shapeparameter>1.0</shapeparameter>
+            <aftradius>0.0208</aftradius>
+            <aftshoulderradius>0.0199</aftshoulderradius>
+            <aftshoulderlength>0.025</aftshoulderlength>
+            <aftshoulderthickness>0.0016</aftshoulderthickness>
+            <aftshouldercapped>false</aftshouldercapped>
+          </nosecone>
+          <bodytube>
+            <name>Payload bay</name>
+            <finish>normal</finish>
+            <material type="bulk" density="680.0">Cardboard</material>
+            <length>0.12</length>
+            <thickness>0.0009</thickness>
+            <radius>0.0208</radius>
+            <subcomponents>
+              <masscomponent>
+                <name>Flight computer</name>
+                <axialoffset method="top">0.03</axialoffset>
+                <position type="top">0.03</position>
+                <packedlength>0.06</packedlength>
+                <packedradius>0.015</packedradius>
+                <mass>0.022</mass>
+                <masscomponenttype>flightcomputer</masscomponenttype>
+              </masscomponent>
+              <masscomponent>
+                <name>Battery</name>
+                <axialoffset method="top">0.092</axialoffset>
+                <position type="top">0.092</position>
+                <packedlength>0.022</packedlength>
+                <packedradius>0.01</packedradius>
+                <mass>0.008</mass>
+                <masscomponenttype>battery</masscomponenttype>
+              </masscomponent>
+            </subcomponents>
+          </bodytube>
+          <bodytube>
+            <name>Body</name>
+            <finish>normal</finish>
+            <material type="bulk" density="680.0">Cardboard</material>
+            <length>0.34</length>
+            <thickness>0.0009</thickness>
+            <radius>0.0208</radius>
+            <subcomponents>
+              <bulkhead>
+                <name>Bulkhead</name>
+                <axialoffset method="top">0.0</axialoffset>
+                <position type="top">0.0</position>
+                <material type="bulk" density="630.0">Birch plywood</material>
+                <length>0.003</length>
+                <outerradius>auto</outerradius>
+              </bulkhead>
+              <parachute>
+                <name>Parachute</name>
+                <axialoffset method="top">0.03</axialoffset>
+                <position type="top">0.03</position>
+                <packedlength>0.06</packedlength>
+                <packedradius>0.017</packedradius>
+                <cd>auto</cd>
+                <material type="surface" density="0.04">Nylon</material>
+                <deployevent>ejection</deployevent>
+                <deploydelay>0.0</deploydelay>
+                <diameter>0.45</diameter>
+                <linecount>8</linecount>
+                <linelength>0.45</linelength>
+                <linematerial type="line" density="0.0009">Cord</linematerial>
+              </parachute>
+              <shockcord>
+                <name>Shock cord</name>
+                <axialoffset method="top">0.1</axialoffset>
+                <position type="top">0.1</position>
+                <packedlength>0.03</packedlength>
+                <packedradius>0.015</packedradius>
+                <cordlength>1.0</cordlength>
+                <material type="line" density="0.0025">Kevlar and elastic</material>
+              </shockcord>
+              <trapezoidfinset>
+                <name>Fins</name>
+                <fincount>3</fincount>
+                <rotation>0.0</rotation>
+                <axialoffset method="bottom">0.0</axialoffset>
+                <position type="bottom">0.0</position>
+                <finish>normal</finish>
+                <material type="bulk" density="630.0">Birch plywood</material>
+                <thickness>0.002</thickness>
+                <crosssection>rounded</crosssection>
+                <cant>0.0</cant>
+                <rootchord>0.065</rootchord>
+                <tipchord>0.035</tipchord>
+                <sweeplength>0.035</sweeplength>
+                <height>0.042</height>
+              </trapezoidfinset>
+              <launchlug>
+                <name>Launch lug</name>
+                <axialoffset method="middle">0.05</axialoffset>
+                <position type="middle">0.05</position>
+                <finish>normal</finish>
+                <material type="bulk" density="680.0">Cardboard</material>
+                <radius>0.0035</radius>
+                <length>0.04</length>
+                <thickness>0.0005</thickness>
+              </launchlug>
+              <centeringring>
+                <name>Front ring</name>
+                <axialoffset method="bottom">-0.06</axialoffset>
+                <position type="bottom">-0.06</position>
+                <material type="bulk" density="630.0">Birch plywood</material>
+                <length>0.003</length>
+                <outerradius>auto</outerradius>
+                <innerradius>auto</innerradius>
+              </centeringring>
+              <centeringring>
+                <name>Back ring</name>
+                <axialoffset method="bottom">-0.004</axialoffset>
+                <position type="bottom">-0.004</position>
+                <material type="bulk" density="630.0">Birch plywood</material>
+                <length>0.003</length>
+                <outerradius>auto</outerradius>
+                <innerradius>auto</innerradius>
+              </centeringring>
+              <innertube>
+                <name>Motor tube</name>
+                <axialoffset method="bottom">0.003</axialoffset>
+                <position type="bottom">0.003</position>
+                <material type="bulk" density="680.0">Cardboard</material>
+                <length>0.07</length>
+                <outerradius>0.0125</outerradius>
+                <thickness>0.0004</thickness>
+                <clusterconfiguration>single</clusterconfiguration>
+                <motormount>
+                  <ignitionevent>automatic</ignitionevent>
+                  <ignitiondelay>0.0</ignitiondelay>
+                  <overhang>0.003</overhang>
+                  <motor configid="c6-5">
+                    <type>single</type>
+                    <manufacturer>Estes</manufacturer>
+                    <designation>D12</designation>
+                    <diameter>0.024</diameter>
+                    <length>0.07</length>
+                    <delay>5.0</delay>
+                  </motor>
+                </motormount>
+              </innertube>
+            </subcomponents>
+          </bodytube>
+        </subcomponents>
+      </stage>
+    </subcomponents>
+  </rocket>
+</openrocket>

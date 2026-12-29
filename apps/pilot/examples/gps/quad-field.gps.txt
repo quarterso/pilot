@@ -1,0 +1,16 @@
+# GPS quality of a quadcopter flight. Made-up numbers, not a real drone.
+# 0 to 12 s: the receiver has no 3D fix yet (fix type 2). The flight is 30 s to 100 s.
+# At 70 s the satellites dip to 9 and the HDOP spikes to 1.8 for half a second.
+# From 85.8 s to 86.6 s no samples were logged: a gap of 0.8 s.
+# The second receiver names a signal that the file does not have, so it is Not checked.
+Receiver: GPS | satellites = gps_sats | hdop = gps_hdop | accuracy = gps_acc_m | fix = gps_fix
+Receiver: Spare | satellites = gps2_sats
+Span: 30 s to 100 s
+Satellites >= 8
+HDOP <= 1.5
+Accuracy <= 2 m
+Fix >= 3
+Gap <= 0.5 s
+Tested by: Ana Ruiz | 2026-12-20
+Checked by:
+Approved by:

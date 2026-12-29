@@ -1,0 +1,12 @@
+# Vibration of a quadcopter in a hover. Made-up numbers, not a real drone.
+# The motors are off for the first 5 s (on the ground) and run from 5 s to 20 s.
+# x shakes at 120 Hz, y at 95 Hz, z at 120 Hz and 37 Hz.
+# The second sensor names a signal that the file does not have, so it is Not checked.
+Sensor: Accel | accel_x_m_s2 | accel_y_m_s2 | accel_z_m_s2
+Sensor: Spare | accel2_x_m_s2
+Span: 6 s to 19 s
+RMS <= 3 m/s2
+Peak <= 8 m/s2
+Tested by: Ana Ruiz | 2026-12-20
+Checked by:
+Approved by:

@@ -1,0 +1,15 @@
+# Attitude tracking of a quadcopter flight. Made-up numbers, not a real drone.
+# 0 to 10 s: on the ground. The flight is 10 s to 55 s.
+# Roll is 1 degree off its setpoint, but 7 degrees off for 1.4 s from 40 s (seven samples).
+# Pitch is half a degree off, and 2 degrees off for two samples at 24 s.
+# Yaw names signals that the file does not have, so it is Not checked.
+Axis: Roll | measured = roll_deg | setpoint = roll_cmd_deg
+Axis: Pitch | measured = pitch_deg | setpoint = pitch_cmd_deg
+Axis: Yaw | measured = yaw_deg | setpoint = yaw_cmd_deg
+Span: 10 s to 55 s
+Worst error <= 10 deg
+RMS error <= 1 deg
+Time beyond 5 deg <= 1 s
+Tested by: Ana Ruiz | 2026-12-21
+Checked by:
+Approved by:

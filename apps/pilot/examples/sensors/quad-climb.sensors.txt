@@ -1,0 +1,13 @@
+# Sensor health of a quadcopter flight. Made-up numbers, not a real drone. ArduPilot's names, as a table.
+# The flight is 22 s to 98 s; the span starts at 0 s so that the motors-off samples on the ground are the baseline. From 60 to 65 s it climbs at 97 % throttle, so the compass can be measured at full throttle.
+# ATT gives the attitude: it turns a full circle every 126 s, so the earth's field is taken out of the compass at each sample.
+# The first compass changes by about 21 %, the second one, near the battery wires, by about 41 %.
+# The heading of this log leans on the compass, so the first compass is Not checked: a flight log cannot rule out hidden interference. The second FAILS.
+# At 82.4 and 82.8 s the accelerometer clipped. From 70.0 to 70.6 s the compass innovation ratio was 1.2.
+Span: 0 s to 98 s
+Compass change at full throttle <= 30 %
+Clipping events <= 0
+Innovation ratio <= 1 for 1 s
+Tested by: Ana Ruiz | 2026-12-21
+Checked by:
+Approved by:

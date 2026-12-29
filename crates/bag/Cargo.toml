@@ -1,0 +1,10 @@
+[package]
+name = "quarter-bag"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish.workspace = true
+description = "Recordings of robots: MCAP files, ROS 1 bags and ROS 2 recordings in SQLite (.db3), with messages of ROS 1, ROS 2, protobuf and JSON. Every number becomes a channel over time. SQLite is the only other crate: whoever uses it brings the unpacking."
+
+[dependencies]
+rusqlite = { version = "0.41", features = ["bundled", "limits", "serialize"] }

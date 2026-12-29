@@ -1,0 +1,83 @@
+# Aircraft for Pilot. Millimeters, grams, degrees. x to the back, y to the right, z up.
+name = "Small survey plane"
+extra = 8
+
+[day]
+height = 100
+warm = 15
+speed = 0
+
+[power]
+battery = 89
+usable = 0.8
+efficiency = 0.5
+most = 420
+systems = 8
+
+[body]
+at = [0, 0, 0]
+length = 1150
+width = 110
+height = 120
+mass = 420
+
+[[surface]]
+name = "Wing"
+sort = "wing"
+at = [330, 0, 60]
+set = 2
+mass = 780
+stations = [
+  { y = 0, x = 0, z = 0, chord = 240, twist = 0, foil = "naca4412" },
+  { y = 550, x = 0, z = 10, chord = 240, twist = 0, foil = "naca4412" },
+  { y = 1000, x = 40, z = 55, chord = 160, twist = -1.5, foil = "naca4412" },
+]
+control = { moves = "aileron", part = 0.25, from = 0.56, to = 0.95, travel = 20 }
+
+[[surface]]
+name = "Tailplane"
+sort = "tail"
+at = [1010, 0, 40]
+set = -1
+mass = 95
+stations = [
+  { y = 0, x = 0, z = 0, chord = 150, twist = 0, foil = "naca0010" },
+  { y = 310, x = 30, z = 0, chord = 110, twist = 0, foil = "naca0010" },
+]
+control = { moves = "elevator", part = 0.35, from = 0, to = 1, travel = 20 }
+
+[[surface]]
+name = "Fin"
+sort = "fin"
+at = [980, 0, 60]
+set = 0
+mass = 55
+stations = [
+  { y = 0, x = 0, z = 0, chord = 180, twist = 0, foil = "naca0010" },
+  { y = 230, x = 70, z = 0, chord = 110, twist = 0, foil = "naca0010" },
+]
+control = { moves = "rudder", part = 0.35, from = 0, to = 1, travel = 25 }
+
+[[item]]
+name = "Battery"
+mass = 560
+at = [270, 0, 0]
+size = [155, 48, 48]
+
+[[item]]
+name = "Motor and propeller"
+mass = 190
+at = [20, 0, 0]
+size = [55, 45, 45]
+
+[[item]]
+name = "Autopilot and radio"
+mass = 120
+at = [420, 0, 0]
+size = [90, 60, 30]
+
+[[item]]
+name = "Camera"
+mass = 240
+at = [350, 0, -30]
+size = [60, 60, 50]

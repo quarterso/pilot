@@ -1,0 +1,30 @@
+# Test card
+
+One card for one flight. Before power on, write down the purpose, the limits and the stop conditions. Change it for each test.
+
+## Purpose
+- [ ] ! The one question that this flight answers is written here
+- [ ] ! Changes since the last flight are known
+- [ ] The expected result is written down
+
+## Limits of this flight
+- [ ] ! Max altitude above takeoff <= 50 m
+- [ ] ! Max distance <= 150 m
+- [ ] ! Ground wind speed <= 6 m/s
+- [ ] ! Cell voltage at which to land >= 3.5 V
+
+## Roles
+- [ ] ! One person flies and has confirmed it aloud
+- [ ] ! One person watches the limits and may say STOP
+- [ ] ! STOP means: release the sticks, hold, land
+- [ ] Someone writes down the time of anything unusual
+
+## Flight steps
+- [ ] Hover at 2 m for 30 s: sound, vibration, drift
+- [ ] The test itself, one step at a time
+- [ ] Return and landing
+
+## After the flight
+- [ ] The log is saved under a descriptive name
+- [ ] The question is answered, or the reason why not is written down
+- [ ] Motors, screws and battery inspected again

@@ -1,0 +1,31 @@
+# Preflight checklist: aircraft
+
+This checklist is a plain text file that you can edit. A line with ! is required. A line with a number is checked against its limit.
+
+## Site and weather
+- [ ] ! The site permits this flight: airspace, people, animals
+- [ ] ! Ground wind speed <= 10 m/s
+- [ ] Takeoff and landing paths are clear
+
+## Airframe
+- [ ] ! Wing and tail are secured and cannot move
+- [ ] ! Center of gravity (CG) is at the design position
+- [ ] ! Each control surface moves in the correct direction: stick right, right aileron up
+- [ ] Hinges and pushrods have no play
+- [ ] Propeller is undamaged and tight
+
+## Power
+- [ ] ! Voltage of each cell >= 4.1 V
+- [ ] ! Battery cannot move in the fuselage
+- [ ] Short full-throttle run: sound and current are normal
+
+## Power on
+- [ ] ! Displayed attitude agrees with the aircraft
+- [ ] ! Airspeed is near zero and rises when you blow into the pitot tube
+- [ ] ! Satellites >= 10
+- [ ] ! Failsafe action for loss of radio is set
+- [ ] Logging is active
+
+## Just before takeoff
+- [ ] ! An observer watches the airspace
+- [ ] ! Control surface directions checked again

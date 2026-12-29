@@ -1,0 +1,14 @@
+# Step response of a motor drive. Made-up numbers, not a real drive.
+# Speed follows its command like a second-order system (damping 0.6, 10 rad/s). Position is a slow lag of 0.5 s.
+# The torque loop has no response column in the file, so it is Not checked.
+Loop: Speed | speed_cmd_rpm | speed_rpm
+Loop: Position | pos_cmd_deg | pos_deg
+Loop: Torque | torque_cmd_nm | torque_nm
+Settling band: 2 %
+Rise time <= 0.3 s
+Overshoot <= 10 %
+Settling time <= 1 s
+Final error <= 2 %
+Tested by: Ana Ruiz | 2026-12-20
+Checked by:
+Approved by:
