@@ -32,7 +32,7 @@ fn every_number_on_a_tile_is_the_one_that_pilot_finds() {
     let (_, m, _, trip, _) = rocket::flown(rocket::ork::FIRST.as_bytes()).unwrap();
     if rocket::motor::known().is_empty() {
         // A copy without motor files: no flight, so the tile has no number and promises none.
-        assert!(said(examples::ROCKET.1).is_empty() && examples::ROCKET.1.contains("not worked out"), "{}", examples::ROCKET.1);
+        assert!(said(examples::ROCKET.1).is_empty() && examples::ROCKET.1.contains("not calculated"), "{}", examples::ROCKET.1);
     } else {
         assert_eq!(said(examples::ROCKET.1), [((trip.liftoff * 1e3).round(), "g".into())]);
         assert!(examples::ROCKET.1.contains(&format!("a {} motor", m.name)), "{}", m.name);

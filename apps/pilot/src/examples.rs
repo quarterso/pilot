@@ -11,7 +11,7 @@ pub type Tile = (&'static str, &'static str);
 pub const DAY: Tile = ("Test day with three logs", "Two flights pass. The third climbs to 24 m, over its limit of 20 m, and has newer firmware and other settings. Example data, not real flights.");
 pub const MORNING: Tile = ("Morning of a new flying day", "One flight, and no limits yet. The folder of the last flying day has 8 limits and 2 good flights. Example data, not real flights.");
 pub const PLANE: Tile = ("Small survey plane", "2 m wingspan, 2.5 kg. CG, stall speed, range and stability.");
-pub const ROCKET: Tile = ("Small rocket", "Made for a D12 motor, room for a flight computer. No motor file is included, so its flight is not worked out.");
+pub const ROCKET: Tile = ("Small rocket", "Made for a D12 motor, room for a flight computer. No motor file is included, so its flight is not calculated.");
 
 /// The limits of the test day, one for each kind of thing that goes wrong.
 pub const LIMITS: &str = "# Test day with three logs (example data, not real flights)

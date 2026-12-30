@@ -285,7 +285,7 @@ fn ph1_the_curves_of_a_report_leave_out_what_is_not_valid() {
 /// The words for two files with nothing between them. A copy without motor files has no flight to compare, and says so.
 fn no_difference() -> &'static str {
     if pilot::rocket::motor::known().is_empty() {
-        "No difference found in the parts (mass, length, place) or in the stability.\nThe flight is not worked out: there is no thrust data for a motor. No flight was compared."
+        "No difference found in the parts (mass, length, place) or in the stability.\nThe flight is not calculated: there is no thrust data for a motor. No flight was compared."
     } else {
         "No difference found in the parts (mass, length, place) or in the flight."
     }

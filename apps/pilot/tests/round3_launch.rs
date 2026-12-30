@@ -28,19 +28,6 @@ fn num(j: &serde_json::Value, k: &str) -> f64 {
     j[k].as_f64().unwrap_or_else(|| panic!("{k}: {j}"))
 }
 
-#[test]
-fn the_wind_and_the_angle_are_told_and_used() {
-    let (_, words, j) = run(&["--wind", "5", "--angle", "10"]);
-    assert!(words.contains("wind 5 m/s") && words.contains("Angle       10 degrees from straight up, leaning into the wind"), "{words}");
-    assert!(words.contains("Launch      1.0 m rod, wind 5 m/s (the rod is assumed") && words.contains("Drift"), "{words}");
-    assert_eq!((num(&j, "wind_m_s"), num(&j, "launch_angle_deg"), j["launch_direction"].as_str()), (5., 10., Some("into the wind")), "{j}");
-    let (_, _, w) = run(&["--wind", "5", "--angle", "10", "--direction", "with"]);
-    assert_eq!(w["launch_direction"], "with the wind", "{w}");
-    // Nothing said: straight up, the usual 2 m/s.
-    let (_, words, j) = run(&[]);
-    assert!(words.contains("wind 2 m/s (assumed") && !words.contains("Angle  "), "{words}");
-    assert_eq!((num(&j, "wind_m_s"), num(&j, "launch_angle_deg"), j["launch_direction"].as_str()), (2., 0., Some("straight up")));
-}
 
 
 

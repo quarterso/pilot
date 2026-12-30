@@ -9,7 +9,7 @@ const G: f64 = 9.80665;
 /// Seconds that a flight is followed.
 const LONGEST: f64 = 1200.;
 /// What is said, once, in place of everything about a flight when there is no thrust data.
-pub const NOT_WORKED_OUT: &str = "The flight is not worked out";
+pub const NOT_WORKED_OUT: &str = "The flight is not calculated";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Launch {
