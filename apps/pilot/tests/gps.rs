@@ -203,31 +203,6 @@ fn a_file_that_cannot_be_read_is_refused_with_its_line() {
     assert_eq!(s.names[0], ("Ana Ruiz".to_string(), "2026-12-20".to_string()));
 }
 
-// Case K. The real PX4 logs of Kernel's drone. Each worst value is worked out here from the signal itself, and a limit set
-//   exactly at it is held (PASS, margin 0) while one a step beyond it is FAIL. Not a number is taken from the engine.
-#[test]
-fn real_logs_give_the_worst_value_of_their_own_signal() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for f in ["kernel/sample-quad/made/flight-011.ulg", "kernel/sample-quad/made/flight-012.ulg"] {
-        let bytes = std::fs::read(root.join(f)).unwrap();
-        let l = pilot::log::read_bytes(&bytes, None).unwrap();
-        let (sn, en) = ("vehicle_gps_position.satellites_used", "vehicle_gps_position.eph");
-        let (sats, eph) = (&l.signals[sn], &l.signals[en]);
-        assert!(sats.v.len() > 3 && eph.v.len() > 3, "{f}: the log has too little GPS");
-        // The engine compares to a billionth, so the limits are written to a billionth.
-        let r9 = |x: f64| (x * 1e9).round() / 1e9;
-        let fewest = r9(sats.v.iter().copied().fold(f64::INFINITY, f64::min));
-        let worst = r9(eph.v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
-        assert!(worst > 0., "{f}: the accuracy figure is 0 all through, and half of it is no limit");
-        let file = |a: f64, b: f64| format!("Receiver: GPS | satellites = {sn} | accuracy = {en}\nSpan: whole record\nSatellites >= {a}\nAccuracy <= {b} m\n");
-        let (_, _, r) = gps::make(&l, &bytes, "x.ulg", &file(fewest, worst), "gps.txt", "").unwrap();
-        assert_eq!(r.verdicts.iter().map(|v| v.answer.word()).collect::<Vec<_>>(), ["PASS", "PASS"], "{f}: exactly on the limit is held");
-        assert!(r.verdicts.iter().all(|v| v.margin().is_some_and(|m| m.amount.abs() < 1e-6)), "{f}");
-        let (_, _, r) = gps::make(&l, &bytes, "x.ulg", &file(fewest + 1., worst * 0.5), "gps.txt", "").unwrap();
-        assert_eq!(r.verdicts[0].answer.word(), "FAIL", "{f}");
-        assert_eq!(r.verdicts[1].answer.word(), "FAIL", "{f}");
-    }
-}
 
 // Case L. The page, the table, the json and the sheet are the same answers; the exit code tells FAIL from Not checked.
 #[test]

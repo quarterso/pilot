@@ -34,7 +34,7 @@ usage: pilot balance FILE.plane [--json] [--to PAGE.html|TABLE.xlsx]... [--compa
 usage: pilot rocket FILE.ork [--config ID] [--json | --csv] [--rod METRES] [--wind M/S] [--angle DEGREES [--direction into|with]]
 usage: pilot rocket FILE.ork --motors FOLDER --height METRES [--max-class LETTER] [--rod METRES] [--wind M/S] [--angle DEGREES] [--json]
   flies every motor of every .eng file in FOLDER in the rocket and lists the ones that reach the height, with rod exit speed and best delay; every other motor is named with why it was left out (diameter or length that does not fit, a class above --max-class, too low, a check that says stop, a curve that may be cut); exit 0 some reach it and all were judged, 1 none does, 2 could not start, 5 a motor could not be judged
-  simulates a rocket with the motor of its default configuration, and names it and the others; --config takes another one by its id or name (rod 1 m, wind 2 m/s and straight up unless --rod, --wind and --angle say otherwise; --angle is the lean of the rod from straight up, 0 to 45, into the wind unless --direction with); says the rod exit speed and the thrust-to-weight ratio against the usual 13 m/s and 5; --csv writes the flight as a table; exit 0 no stop, 1 a check says stop, 2 could not start
+  simulates a rocket with the motor of its default configuration, and names it and the others; --config takes another one by its id or name (rod 1 m, wind 2 m/s and straight up unless --rod, --wind and --angle say otherwise; --angle is the lean of the rod from straight up, 0 to 45, into the wind unless --direction with); says the rod exit speed and the thrust-to-weight ratio against the usual 13 m/s and 5; --csv writes the flight as a table; exit 0 no stop, 1 a check says stop, 2 could not start, 5 the flight is not worked out, as there is no thrust data for a motor
 usage: pilot rocket A.ork --against B.ork
   what changed between two versions of a rocket (parts, motor) and what it does to the flight; exit 0 no difference found, 1 different, 2 could not start
 usage: pilot motor FILE.eng
@@ -1106,15 +1106,16 @@ fn config(args: &[String]) -> Result<i32, String> {
 
 /// What changed between two versions of a rocket file, and what it does to the flight.
 fn rocket_against(a: &Path, b: &Path) -> Result<i32, String> {
-    let read = |p: &Path| -> Result<Vec<u8>, String> {
+    let read = |p: &Path| -> Result<(Vec<u8>, bool), String> {
         let bytes = quarter_report::read_file(p, pilot::LARGEST_FILE).map_err(|e| format!("{}: {e}", p.display()))?;
         if bytes.is_empty() {
             return Err(format!("{}: it is empty", p.display()));
         }
-        pilot::rocket::flown(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
-        Ok(bytes)
+        let (_, m, _, _, _) = pilot::rocket::flown(&bytes).map_err(|e| format!("{}: {e}", p.display()))?;
+        Ok((bytes, m.pushes()))
     };
-    let (x, y) = (read(a)?, read(b)?);
+    let ((x, pushes_x), (y, pushes_y)) = (read(a)?, read(b)?);
+    let worked = pushes_x && pushes_y;
     let rows = pilot::rocket::changes(&x, &y).map_err(|e| format!("{} and {}: {e}", a.display(), b.display()))?;
     let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     // Both fly the default configuration of their file. What another one has in it was not compared.
@@ -1122,9 +1123,14 @@ fn rocket_against(a: &Path, b: &Path) -> Result<i32, String> {
         let f = pilot::rocket::ork::open(bytes).ok()?;
         Some(format!("{}: {} Only {} was compared.", name(p), f.told()?, f.flown().label()))
     }).collect();
-    let said = || several.iter().for_each(|l| println!("{l}"));
+    let said = || {
+        if !worked {
+            println!("{}: there is no thrust data for a motor. No flight was compared.", pilot::rocket::fly::NOT_WORKED_OUT);
+        }
+        several.iter().for_each(|l| println!("{l}"));
+    };
     if rows.is_empty() {
-        println!("No difference found in the parts (mass, length, place) or in the flight{}.", if several.is_empty() { "" } else { " of the configuration that was compared" });
+        println!("No difference found in the parts (mass, length, place) or in the {}{}.", if worked { "flight" } else { "stability" }, if several.is_empty() { "" } else { " of the configuration that was compared" });
         said();
         return Ok(0);
     }
@@ -1214,6 +1220,21 @@ fn rocket(path: &Path, flags: &[String]) -> Result<i32, String> {
     let t = fly::fly(&r, &m, &l);
     let checks = fly::check(&r, &m, &l, &t);
     let word = |g: G| match g { G::Fine => "fine", G::Look => "look", G::Stop => "stop" };
+    if !m.pushes() {
+        match way {
+            "--csv" => return Err(format!("{}: there is no thrust data for a motor, so there is no table of it", fly::NOT_WORKED_OUT)),
+            "--json" => println!("{:#}", serde_json::json!({"name": r.name, "motor": null, "configuration": named(&file.flown()), "other_configurations": file.others().iter().map(named).collect::<Vec<_>>(), "mass_without_motor_kg": t.liftoff, "stable_calibres": t.stable.map(|s| s.0), "checks": checks.iter().map(|c| serde_json::json!({"grade": word(c.grade), "title": c.title, "detail": c.detail})).collect::<Vec<_>>(), "not_worked_out": r.left_out})),
+            _ => {
+                println!("{}", r.name);
+                which.iter().for_each(|w| println!("{w}"));
+                r.not_this_with_any_motor().iter().for_each(|l| println!("THESE RESULTS ARE NOT FOR THIS ROCKET. {l}"));
+                println!("Mass        {:.0} g without a motor", t.liftoff * 1e3);
+                checks.iter().for_each(|c| println!("\n[{}] {}\n  {}", word(c.grade), c.title, c.detail));
+            }
+        }
+        // 5 is "not checked", as for a motor curve that cannot be judged.
+        return Ok(if checks.iter().any(|c| c.grade == G::Stop) { 1 } else { 5 });
+    }
     match way {
         "--csv" => {
             // The table stays a table.

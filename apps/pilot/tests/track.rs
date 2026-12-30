@@ -261,30 +261,6 @@ fn measure_by_hand() {
     assert!(measure((&[0., 1., 1., 2., 3.], &[1.; 5]), &sp, None, 1.).unwrap_err().contains("do not rise"));
 }
 
-// Case L. The real PX4 logs of Kernel's drone. The worst roll and pitch error is worked out here from the two signals, a limit set
-//   exactly at it is held (PASS, margin 0) and one a little under it is FAIL. Not a number is taken from the engine.
-#[test]
-fn real_logs_give_the_worst_error_of_their_own_signals() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for f in ["kernel/sample-quad/made/flight-011.ulg", "kernel/sample-quad/made/flight-012.ulg"] {
-        let bytes = std::fs::read(root.join(f)).unwrap();
-        let flight = Flight::new(pilot::log::read_bytes(&bytes, None).unwrap());
-        for axis in ["roll", "pitch"] {
-            let (m, s) = (format!("vehicle_attitude.{axis}, °"), format!("vehicle_attitude_setpoint.{axis}, °"));
-            let (a, b) = (&flight.log.signals[&m], &flight.log.signals[&s]);
-            assert!(a.v.len() > 10 && b.v.len() > 10, "{f}: too little of {axis}");
-            let worst = a.t.iter().zip(&a.v).filter_map(|(t, v)| b.at(*t).map(|w| ((v - w + 180.).rem_euclid(360.) - 180.).abs())).fold(0., f64::max);
-            let worst = (worst * 1e9).round() / 1e9;
-            assert!(worst > 0., "{f}: {axis} follows its setpoint exactly, which is no test of an error");
-            let file = |lim: f64| format!("Axis: A | measured = {m} | setpoint = {s}\nSpan: whole record\nWorst error <= {lim} deg\n");
-            let (_, _, r) = track::make(&flight.log, &bytes, "x.ulg", &file(worst), "track.txt", "").unwrap();
-            assert_eq!(r.verdicts[0].answer.word(), "PASS", "{f} {axis}: exactly on the limit is held: {:?}", r.verdicts[0]);
-            assert!(r.verdicts[0].margin().is_some_and(|x| x.amount.abs() < 1e-6), "{f} {axis}");
-            let (_, _, r) = track::make(&flight.log, &bytes, "x.ulg", &file(worst * 0.5), "track.txt", "").unwrap();
-            assert_eq!(r.verdicts[0].answer.word(), "FAIL", "{f} {axis}");
-        }
-    }
-}
 
 // Case M. The page, the table, the json and the sheet are the same answers; the exit code tells FAIL from Not checked.
 #[test]

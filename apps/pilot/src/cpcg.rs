@@ -129,7 +129,7 @@ pub fn run(args: &[String]) -> Result<i32, String> {
         file.pick(c).map_err(|e| format!("{name}: {e}"))?;
     }
     let (first, motors, at, _) = ready(&file);
-    let mut notes = vec![format!("Motor {} {}", motors[at].maker, motors[at].name)];
+    let mut notes = vec![if motors[at].pushes() { format!("Motor {} {}", motors[at].maker, motors[at].name) } else { "There is no thrust data for a motor, so the centers are without a motor.".to_string() }];
     notes.extend(file.told().map(|t| format!("{t} Choose one with --config ID.")));
     let before = Centers::of(&first, &motors[at]).map_err(|e| format!("{name}: {e}"))?;
     let changes = a.all("--set");

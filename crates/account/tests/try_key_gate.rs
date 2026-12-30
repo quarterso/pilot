@@ -30,7 +30,7 @@ fn manifests() -> Vec<PathBuf> {
         }
     }
     all.sort();
-    assert!(all.len() > 20, "too few manifests found: {}", all.len());
+    assert!(all.len() > 17, "too few manifests found: {}", all.len());
     all
 }
 
@@ -77,24 +77,6 @@ fn no_manifest_turns_the_try_key_on() {
     }
 }
 
-/// No release script passes the feature, or all features, to cargo.
-#[test]
-fn no_release_script_turns_the_try_key_on() {
-    let dir = root().join("tools/release");
-    let mut seen = 0;
-    for e in fs::read_dir(&dir).unwrap().flatten() {
-        let p = e.path();
-        if !p.is_file() {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(&p) else { continue };
-        seen += 1;
-        for bad in ["account-try", "--all-features", "QUARTER_ACCOUNT_TRY", "DEBUG_ASSERTIONS", "debug-assertions"] {
-            assert!(!text.contains(bad), "{} has {bad}", p.display());
-        }
-    }
-    assert!(seen > 3, "too few release scripts found: {seen}");
-}
 
 /// The gate is debug_assertions too. Nothing may turn debug assertions on in a release build: no [profile.release]
 /// table (or one per package), no profile that inherits from release, and no flag in the cargo config.

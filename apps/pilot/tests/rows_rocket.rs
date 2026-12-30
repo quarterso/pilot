@@ -56,7 +56,7 @@ fn row_82_two_versions_of_a_rocket_are_told_apart_with_what_changed_and_what_it_
     let lines: Vec<&str> = out.lines().map(str::trim).collect();
     let part = format!("{}, mass: 10.0 g -> 20.0 g", fins_name());
     assert!(lines.contains(&part.as_str()), "{part:?} is not in {out}");
-    let liftoff = lines.iter().find_map(|l| l.strip_prefix("Flight, Liftoff mass: ")).unwrap_or_else(|| panic!("{out}"));
+    let liftoff = lines.iter().find_map(|l| l.strip_prefix("Flight, Liftoff mass: ").or_else(|| l.strip_prefix("Flight, Mass without motor: "))).unwrap_or_else(|| panic!("{out}"));
     let grams: Vec<f64> = liftoff.split(" -> ").map(|x| x.trim_end_matches(" g").parse().unwrap()).collect();
     assert!((grams[1] - grams[0] - 10.).abs() <= 1.0, "{liftoff}");
     assert!(lines[0].contains("v1.ork") && lines[0].contains("v2.ork"), "{out}");
@@ -66,12 +66,21 @@ fn row_82_two_versions_of_a_rocket_are_told_apart_with_what_changed_and_what_it_
     assert!(back.contains(&format!("{}, mass: 20.0 g -> 10.0 g", fins_name())), "{back}");
 }
 
+/// The words for two files with nothing between them. A copy without motor files has no flight to compare, and says so.
+fn no_difference() -> &'static str {
+    if pilot::rocket::motor::known().is_empty() {
+        "No difference found in the parts (mass, length, place) or in the stability.\nThe flight is not worked out: there is no thrust data for a motor. No flight was compared."
+    } else {
+        "No difference found in the parts (mass, length, place) or in the flight."
+    }
+}
+
 #[test]
 fn row_82_the_same_rocket_written_twice_shows_no_difference_and_ends_0() {
     let d = dir();
     let (a, b) = (put(&d, "a.ork", &rocket(None)), put(&d, "b.ork", FIRST.as_bytes()));
     let (code, out, err) = pilot(&["rocket", s(&a), "--against", s(&b)]);
-    assert_eq!((code, out.trim()), (Some(0), "No difference found in the parts (mass, length, place) or in the flight."), "{err}");
+    assert_eq!((code, out.trim()), (Some(0), no_difference()), "{err}");
 }
 
 #[test]

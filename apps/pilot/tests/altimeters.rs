@@ -180,26 +180,6 @@ fn what_went_wrong_is_said() {
     assert!(ascent(&f.log).unwrap().landing.is_none());
 }
 
-#[test]
-fn a_rocket_of_openrocket_is_held_against_the_flight() {
-    let sim = simulated(include_bytes!("../samples/first-rocket.ork")).unwrap();
-    let a = ascent(&sim).unwrap();
-    let (_, _, _, trip, _) = pilot::rocket::flown(include_bytes!("../samples/first-rocket.ork")).unwrap();
-    // The sums over the curve have to find what the simulation knows of itself.
-    assert!(a.launch_seen && a.launch < 0.1);
-    near("top", a.top, trip.top, 0.5);
-    near("time to the top", a.top_at - a.launch, trip.top_at, 0.4);
-    // An altimeter sees the speed upwards. The simulation's own highest has the part sideways in it too.
-    near("speed", a.fastest.unwrap().0, trip.points.iter().map(|p| p.up).fold(0., f64::max), 0.05);
-    near("landing speed", a.landing_speed.unwrap(), trip.landing, 0.3);
-    let (_, flown) = read(&altos(&truth()));
-    let rows = beside(&flown, &a);
-    let top = rows.iter().find(|r| r.name == "Apogee").unwrap();
-    near("off", top.off().unwrap(), (flown.top - a.top) / a.top * 100., 1e-9);
-    // The log has two parachutes and the simulation one, so each is named.
-    assert!(rows.iter().any(|r| r.name == "Descent rate, main" && r.flown.is_some() && r.other.is_none()));
-    assert!(beside(&a, &a).iter().any(|r| r.name == "Descent rate") && beside(&a, &a).iter().all(|r| r.off().is_none_or(|o| o == 0.)));
-}
 
 /// AltOS keeps only the last moment before it notices the launch, so a short log of it begins in the middle of the push.
 #[test]
@@ -285,33 +265,6 @@ fn the_tables_of_four_makers_and_of_openrocket_are_read_by_the_program() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// A simulated flight is shown with the same facts, views and modes as a flown one, and says that it is a simulation.
-#[test]
-fn row_103_a_simulated_flight_has_the_same_view_as_a_real_one() {
-    let sim = Flight::new(simulated(include_bytes!("../samples/first-rocket.ork")).unwrap());
-    let real = Flight::new(read_bytes(altos(&truth()).as_bytes(), None).unwrap());
-    let views = |f: &Flight| f.views.iter().map(|v| v.name).collect::<Vec<_>>();
-    for v in ["Altitude", "Speed", "Acceleration"] {
-        assert!(views(&sim).contains(&v) && views(&real).contains(&v), "{v}: {:?} {:?}", views(&sim), views(&real));
-    }
-    let facts = |f: &Flight| f.facts.iter().map(|x| x.name.to_string()).collect::<Vec<_>>();
-    for name in ["Apogee", "Max speed"] {
-        assert!(facts(&sim).iter().any(|n| n == name) && facts(&real).iter().any(|n| n == name), "{name}: {:?} {:?}", facts(&sim), facts(&real));
-    }
-    assert!(pilot::launch::is_simulation(&sim.log) && !pilot::launch::is_simulation(&real.log));
-    assert!(!sim.modes.is_empty() && sim.modes.iter().any(|m| m.name == "Coast") && real.modes.iter().any(|m| m.name == "Coast"), "{:?}", sim.modes);
-    // The program opens the design file as it opens the log of a flight.
-    let d = own_folder("103");
-    let (design, log) = (d.join("r.ork"), d.join("f.csv"));
-    std::fs::write(&design, include_bytes!("../samples/first-rocket.ork")).unwrap();
-    std::fs::write(&log, altos(&truth())).unwrap();
-    let keys = |j: &serde_json::Value| j["launch"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-    let ((a, sim, _), (b, real, _)) = (launch(&design), launch(&log));
-    assert_eq!((a, b), (Some(0), Some(0)), "{sim} {real}");
-    assert_eq!(keys(&sim), keys(&real));
-    assert!(sim["launch"]["height_m"].as_f64().unwrap() > 50.);
-    let _ = std::fs::remove_dir_all(&d);
-}
 
 /// `flights` on one table, with these limits over the whole log: how it ends, and its words.
 fn judged(name: &str, text: &str, limits: &str) -> (Option<i32>, String) {

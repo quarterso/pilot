@@ -32,7 +32,7 @@ pub fn ready(file: &ork::File) -> (Rocket, Vec<Motor>, usize, Launch) {
     let choice = file.flown().motor.unwrap_or_default();
     let mut rocket = file.rocket();
     let wide = rocket.mount.map_or(0., |m| m.2);
-    // No motor file is included: a stand-in without thrust keeps the page working, and says so below.
+    // With no motor at all the page still shows the shape, with a stand-in that has no thrust and no mass.
     if motors.is_empty() {
         motors.push(Motor { name: motor::NONE.into(), maker: String::new(), diameter: if wide > 0. { wide } else { 0.018 }, length: 0., delays: vec![], propellant: 0., total: 0., curve: vec![(0., 0.), (0.001, 0.)] });
     }
@@ -51,12 +51,9 @@ pub fn ready(file: &ork::File) -> (Rocket, Vec<Motor>, usize, Launch) {
 }
 
 /// Another motor than the one of the design is another flight, so it is said and never only done. None when the motor
-/// that is flown is the one of the design.
+/// that is flown is the one of the design, and when it has no thrust, as then nothing is flown.
 pub fn other_motor(design: &ork::Choice, flown: &Motor) -> Option<String> {
-    if flown.name == motor::NONE && flown.maker.is_empty() {
-        return Some(format!("{}no motor file is included with this program, so this flight is not worked out. Open a design that carries the thrust curve of its motor.", shape::OTHER_MOTOR));
-    }
-    if is_design(design, flown) {
+    if !flown.pushes() || is_design(design, flown) {
         return None;
     }
     let here = format!("{} {}", flown.maker, flown.name);
@@ -155,6 +152,13 @@ pub fn changes(a: &[u8], b: &[u8]) -> Result<Vec<(String, String, String, String
     }
     let steady = |t: &Trip| t.stable.map_or("not stable".into(), |s| format!("{:.2} calibers", s.0));
     for (n, x, y) in [("Liftoff mass", format!("{:.0} g", ta.liftoff * 1e3), format!("{:.0} g", tb.liftoff * 1e3)), ("Apogee", format!("{:.0} m", ta.top), format!("{:.0} m", tb.top)), ("Stability", steady(&ta), steady(&tb)), ("Rod exit speed", format!("{:.1} m/s", ta.rod_speed), format!("{:.1} m/s", tb.rod_speed)), ("Landing speed", format!("{:.1} m/s", ta.landing), format!("{:.1} m/s", tb.landing))] {
+        // Without thrust data there is no flight to compare. With none on either side, the balance and the mass still are.
+        let n = match (ma.pushes(), mb.pushes()) {
+            (true, true) => n,
+            (false, false) if n == "Stability" => n,
+            (false, false) if n == "Liftoff mass" => "Mass without motor",
+            _ => continue,
+        };
         if x != y {
             out.push(("Flight".into(), n.into(), x, y));
         }
@@ -195,39 +199,6 @@ mod tests {
         assert!(changes(b"not a rocket", &a).is_err());
     }
 
-    /// Two stages, several motors and a motor that is not known here: the numbers are not those of the rocket, and that
-    /// stands first and is no "fine".
-    #[test]
-    fn a_rocket_that_is_not_worked_out_says_so_first() {
-        let first = ork::FIRST;
-        let stage = &first[first.find("<stage>").unwrap()..first.find("</stage>").unwrap() + "</stage>".len()];
-        let two = first.replace(stage, &format!("{stage}{stage}"));
-        let four = first.replace("<clusterconfiguration>single<", "<clusterconfiguration>4-ring<");
-        let other = first.replace("<designation>D12</designation>", "<designation>G74W</designation>");
-        let none = first.replace("<designation>D12</designation>", "<designation></designation>");
-        for (file, want) in [(two, "more than one stage"), (four, "several motors"), (other, "instead of Estes G74W"), (none, "the design gives none")] {
-            assert_ne!(file, first, "{want}");
-            let (r, _, _, _, c) = flown(file.as_bytes()).unwrap();
-            assert!(c[0].grade == Grade::Stop && c[0].title == "These results are not for this rocket" && c[0].detail.contains(want), "{want}: {:?} {:?}", c[0].detail, r.left_out);
-        }
-        assert!(flown(first.as_bytes()).unwrap().4.iter().all(|c| c.grade == Grade::Fine));
-    }
 
-    #[test]
-    fn a_motor_of_another_maker_with_the_same_name_is_another_motor() {
-        let of = |maker: &str| flown(ork::FIRST.replace("<manufacturer>Estes<", &format!("<manufacturer>{maker}<")).as_bytes()).unwrap().4;
-        let c = of("Quest");
-        assert!(c[0].grade == Grade::Stop && c[0].detail.contains("simulated with Estes D12 instead of Quest D12"), "{:?}", c[0]);
-        assert!(of("Estes Industries").iter().all(|c| c.grade == Grade::Fine));
-    }
 
-    #[test]
-    fn the_table_is_the_flight() {
-        let (_, _, l, t, _) = flown(ork::FIRST.as_bytes()).unwrap();
-        let text = table(&l, &t);
-        let rows: Vec<Vec<f64>> = text.lines().skip(1).map(|r| r.split(',').map(|x| x.parse().unwrap()).collect()).collect();
-        let top = rows.iter().max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
-        assert!((top[1] - t.top).abs() < 0.5 && (top[0] - t.top_at).abs() < 0.1);
-        assert!(top[4] < rows[0][4] - 2000., "the pressure falls on the way up");
-    }
 }

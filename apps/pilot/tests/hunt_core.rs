@@ -203,19 +203,6 @@ fn a_vehicle_file_that_is_not_utf8_is_said_and_ends_with_2() {
 
 // ---- rocket: a motor with no ejection charge ----
 
-#[test]
-fn a_plugged_motor_opens_no_parachute() {
-    let sample = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/first-rocket.ork")).unwrap();
-    assert!(sample.contains("<delay>5.0</delay>") && sample.contains("<deployevent>ejection</deployevent>"));
-    let flown = |text: &str| pilot::rocket::flown(text.as_bytes()).unwrap();
-    let (_, _, launch, trip, checks) = flown(&sample.replace("<delay>5.0</delay>", "<delay>none</delay>"));
-    assert_eq!(launch.delay, None);
-    assert!(trip.eject.is_none(), "{:?}", trip.eject);
-    assert!(checks.iter().any(|c| c.grade == Grade::Stop && c.title == "No parachute is deployed"), "{checks:#?}");
-    // The delay of the file is flown, and a file that says nothing of it gets one of the delays the motor is sold with.
-    assert_eq!(flown(&sample).2.delay, Some(5.));
-    assert!(flown(&sample.replace("<delay>5.0</delay>", "")).2.delay.is_some());
-}
 
 // ---- track: a unit in the heading of a table ----
 

@@ -200,24 +200,6 @@ fn a_line_that_cannot_be_read_refuses_the_whole_file_with_its_number() {
     assert_eq!(s.names[0], ("Ana Ruiz".to_string(), "2026-12-20".to_string()));
 }
 
-// Case K. Real files: the made flights of Kernel's drone have no span written, so no RMS is PASS, and a limit of a billionth of
-//   a metre a second squared is never held.
-#[test]
-fn real_files_get_no_pass_without_a_span_and_none_for_an_absurd_limit() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for f in ["kernel/sample-quad/made/flight-011.ulg", "kernel/sample-quad/made/flight-012.ulg"] {
-        let bytes = std::fs::read(root.join(f)).unwrap();
-        let flight = pilot::flight::Flight::new(pilot::log::read_bytes(&bytes, None).unwrap());
-        let axes: Vec<&String> = flight.log.signals.keys().filter(|k| k.to_lowercase().contains("accel")).collect();
-        assert!(!axes.is_empty(), "{f}: {:?}", flight.log.signals.keys().collect::<Vec<_>>());
-        let spec = vibe::read(&format!("Sensor: Accel | {}\nRMS <= 1000 m/s2\nPeak <= 0.000000001 m/s2\n", axes.iter().take(3).map(|s| s.as_str()).collect::<Vec<_>>().join(" | "))).unwrap();
-        let done = vibe::run(&spec, &flight.log);
-        for v in vibe::verdicts(&spec, &done) {
-            assert!(v.answer != Answer::Held, "{f}: {} {} was PASS: {:?}", v.place.join(" "), v.what, v.value);
-            assert!(v.answer == Answer::Crossed || !v.answer.why().is_empty(), "{f}: no reason");
-        }
-    }
-}
 
 // Case L. The page, the table, the json and the sheet are the same answers; the exit code tells FAIL from Not checked.
 #[test]

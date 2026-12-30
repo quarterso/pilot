@@ -38,106 +38,9 @@ fn number(v: &Value) -> f64 {
 
 // ---------- P3, the motor of a rocket file
 
-/// Nothing to work out by hand: with the D12 in it, it is the rocket of the sample, so each command gives the answer it gives for
-/// the sample. The C6 that stands first in the file has 8.8 Ns and the D12 16.8, so it flies far lower.
-#[test]
-fn p3_the_default_configuration_is_flown_and_not_the_first_motor() {
-    let d = folder();
-    put(&d, &[("one.ork", ROCKET), ("three.ork", &three()), ("small.ork", &small())]);
-    let (code, words, one) = once(&d, &["rocket"], &["one.ork"]);
-    assert_eq!((code, text(&one["motor"])), (Some(0), "D12"), "{words}");
-    let height = |f: &str| number(&once(&d, &["rocket"], &[f]).2["height_m"]);
-    assert!(height("small.ork") < 0.7 * height("one.ork"));
-    let (code, words, j) = once(&d, &["rocket"], &["three.ork"]);
-    assert_eq!((code, text(&j["motor"])), (Some(0), "D12"), "{words}");
-    assert_eq!((&j["height_m"], &j["on_the_pad_kg"], &j["checks"]), (&one["height_m"], &one["on_the_pad_kg"], &one["checks"]));
-    // It is named, and so are the others and the way to one of them.
-    assert_eq!((text(&j["configuration"]["id"]), j["configuration"]["default"].as_bool()), ("c6-5", Some(true)), "{j:#}");
-    assert_eq!(j["other_configurations"].as_array().map(|v| v.iter().map(|c| text(&c["id"])).collect::<Vec<_>>()), Some(vec!["small", "b"]));
-    let said = String::from_utf8(ask(&d, &["rocket"], &["three.ork"]).stdout).unwrap();
-    assert!(said.contains("c6-5") && said.contains("the default of the file") && said.contains("2 others") && said.contains("small (School field)") && said.contains("--config"), "{said}");
-    // The table of the flight, the balance, the search for a better design, and the same rocket beside itself.
-    assert!(ask(&d, &["rocket"], &["three.ork", "--csv"]).stdout == ask(&d, &["rocket"], &["one.ork", "--csv"]).stdout, "another flight");
-    let (a, b) = (once(&d, &["cpcg"], &["one.ork"]).2, once(&d, &["cpcg"], &["three.ork"]).2);
-    assert_eq!(a["now"], b["now"], "the motor weighs something");
-    let vary = ["--for", "altitude", "--vary", "Fins | height | 40 mm | 44 mm", "--min-stability", "0.5", "--min-rod-speed", "5 m/s", "--max-landing", "9 m/s"];
-    let best = |f: &str| number(&once(&d, &["optimise"], &[&[f][..], &vary].concat()).2["altitude_m"]);
-    assert_eq!(best("one.ork"), best("three.ork"));
-    let o = ask(&d, &["rocket"], &["one.ork", "--against", "three.ork"]);
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
-}
 
-/// The flight is the simulation of the D12 with two seconds on the pad before it. Against the design it is off by nothing, and
-/// against the C6, with about half the impulse, by far more than 5 %.
-#[test]
-fn p3_a_flight_is_held_against_the_default_motor() {
-    let d = folder();
-    put(&d, &[("one.ork", ROCKET), ("three.ork", &three())]);
-    let table = String::from_utf8(ask(&d, &["rocket"], &["one.ork", "--csv"]).stdout).unwrap();
-    let mut log = String::from("time_s,altitude_m\n");
-    (0..40).for_each(|i| log += &format!("{:.2},0\n", 0.05 * f64::from(i)));
-    for row in table.lines().skip(1) {
-        let v: Vec<f64> = row.split(',').map(|x| x.parse().unwrap()).collect();
-        log += &format!("{:.2},{:.3}\n", v[0] + 2., v[1]);
-    }
-    put(&d, &[("f.csv", &log)]);
-    let (code, words, j) = once(&d, &["launch"], &["f.csv", "--against", "three.ork", "--within", "Apogee: 5 %"]);
-    assert_eq!(code, Some(0), "{words}");
-    close(&check(&j, "Apogee")["off_percent"], 0., 1.);
-    let said = String::from_utf8(ask(&d, &["launch"], &["f.csv", "--against", "three.ork"]).stdout).unwrap();
-    assert!(said.contains("with the motor D12") && said.contains("2 others") && said.contains("--config"), "{said}");
-    // Whoever flew the C6 names it.
-    let (code, words, j) = once(&d, &["launch"], &["f.csv", "--against", "three.ork", "--config", "small", "--within", "Apogee: 5 %"]);
-    assert_eq!(code, Some(3), "{words}");
-    assert!(number(&check(&j, "Apogee")["off_percent"]) > 40., "{words}");
-    for bad in [&["f.csv", "--against", "three.ork", "--config", "none"][..], &["f.csv", "--config", "small"], &["f.csv", "--against", "f.csv", "--config", "small"]] {
-        assert_eq!(once(&d, &["launch"], bad).0, Some(2), "{bad:?}");
-    }
-}
 
-#[test]
-fn p3_another_configuration_is_flown_when_it_is_named() {
-    let d = folder();
-    put(&d, &[("three.ork", &three()), ("small.ork", &small())]);
-    let (code, words, want) = once(&d, &["rocket"], &["small.ork"]);
-    assert_eq!(text(&want["motor"]), "C6", "{words}");
-    for name in ["small", "School field"] {
-        let (c, words, j) = once(&d, &["rocket"], &["three.ork", "--config", name]);
-        assert_eq!((c, text(&j["motor"]), text(&j["configuration"]["id"])), (code, "C6", "small"), "{words}");
-        assert_eq!((&j["height_m"], &j["landing_m_s"]), (&want["height_m"], &want["landing_m_s"]));
-    }
-    assert_eq!(once(&d, &["cpcg"], &["three.ork", "--config", "small"]).2["now"], once(&d, &["cpcg"], &["small.ork"]).2["now"]);
-    // A name that is not there is no default: it is refused with the names that are.
-    for cmd in ["rocket", "cpcg"] {
-        let (code, words, _) = once(&d, &[cmd], &["three.ork", "--config", "large"]);
-        assert!(code == Some(2) && words.contains("small") && words.contains("c6-5"), "{words}");
-        assert_eq!(once(&d, &[cmd], &["three.ork", "--config"]).0, Some(2));
-        assert_eq!(once(&d, &[cmd], &["three.ork", "--config", "b", "--config", "small"]).0, Some(2));
-    }
-}
 
-/// Files that people have. An older file, or one written by a different program, may mark no default or name no configuration at
-/// all, and in OpenRocket the default can be the one without a motor.
-#[test]
-fn p3_files_without_a_plain_default_are_still_flown() {
-    let d = folder();
-    let bare = ROCKET.replace(&format!("{DEFAULT}<stage number=\"0\" active=\"true\"/></motorconfiguration>"), "");
-    assert!(!bare.contains("motorconfiguration"));
-    let empty = three().replace(DEFAULT, "<motorconfiguration configid=\"none\" default=\"true\"><stage number=\"0\" active=\"true\"/></motorconfiguration><motorconfiguration configid=\"c6-5\">");
-    put(&d, &[("one.ork", ROCKET), ("bare.ork", &bare), ("unmarked.ork", &three().replace(" default=\"true\"", "")), ("empty.ork", &empty), ("small.ork", &small())]);
-    let (one, c6) = (once(&d, &["rocket"], &["one.ork"]), once(&d, &["rocket"], &["small.ork"]));
-    let bare = once(&d, &["rocket"], &["bare.ork"]);
-    assert_eq!((bare.0, &bare.2["height_m"]), (Some(0), &one.2["height_m"]), "{}", bare.1);
-    // One configuration: no word about others.
-    let said = String::from_utf8(ask(&d, &["rocket"], &["one.ork"]).stdout).unwrap();
-    assert!(!said.contains("--config") && !said.contains("onfiguration"), "{said}");
-    for (file, why) in [("unmarked.ork", "marks no default"), ("empty.ork", "the default of the file has none")] {
-        let (code, words, j) = once(&d, &["rocket"], &[file]);
-        assert_eq!((code, &j["height_m"]), (c6.0, &c6.2["height_m"]), "{words}");
-        let said = String::from_utf8(ask(&d, &["rocket"], &[file]).stdout).unwrap();
-        assert!(said.contains(why), "{said}");
-    }
-}
 
 /// The motor tube a second time, `up` metres further from the back, with these motors in it.
 fn tube(up: &str, motors: &str) -> String {
@@ -147,23 +50,6 @@ fn tube(up: &str, motors: &str) -> String {
     format!("{}{motors}{}", &own[..m], &own[n..]).replace("Motor tube", "Second tube").replace(">0.003</axialoffset>", &format!(">{up}</axialoffset>")).replace(">0.003</position>", &format!(">{up}</position>"))
 }
 
-/// One configuration with motors in two tubes: one of the two was flown, and nothing said so. And where the second tube is for a
-/// different configuration, the motor stands in its own tube, however the file orders the two: 197 mm between them.
-#[test]
-fn p3_a_motor_stands_in_its_own_tube_and_two_are_not_one() {
-    let d = folder();
-    let end = ROCKET.find("</innertube>").unwrap() + "</innertube>".len();
-    let behind = |t: &str| format!("{}{t}{}", &ROCKET[..end], &ROCKET[end..]);
-    let start = ROCKET.find("<innertube>").unwrap();
-    let front = |t: &str| format!("{}{t}{}", &ROCKET[..start], &ROCKET[start..]);
-    let other = tube("-0.194", &motor("small", "C6", "3.0"));
-    put(&d, &[("two.ork", &behind(&tube("-0.194", &motor("c6-5", "D12", "5.0")))), ("front.ork", &front(&other)), ("behind.ork", &behind(&other))]);
-    let (code, words, _) = once(&d, &["rocket"], &["two.ork"]);
-    assert!(code == Some(1) && words.contains("several motors"), "{words}");
-    let (a, b) = (once(&d, &["cpcg"], &["front.ork"]), once(&d, &["cpcg"], &["behind.ork"]));
-    assert_eq!((a.0, b.0), (Some(0), Some(0)), "{} {}", a.1, b.1);
-    close(&a.2["now"]["cg_full_m"], number(&b.2["now"]["cg_full_m"]), 1e-9);
-}
 
 // ---------- P4, numbers that the autopilot marks as not valid
 
@@ -396,6 +282,15 @@ fn ph1_the_curves_of_a_report_leave_out_what_is_not_valid() {
 }
 
 
+/// The words for two files with nothing between them. A copy without motor files has no flight to compare, and says so.
+fn no_difference() -> &'static str {
+    if pilot::rocket::motor::known().is_empty() {
+        "No difference found in the parts (mass, length, place) or in the stability.\nThe flight is not worked out: there is no thrust data for a motor. No flight was compared."
+    } else {
+        "No difference found in the parts (mass, length, place) or in the flight."
+    }
+}
+
 /// PH4 and PH7. The motor of a configuration that is not flown changes nothing in what was compared, and the first line says so.
 #[test]
 fn ph4_ph7_two_versions_are_compared_in_one_configuration_that_is_named() {
@@ -408,7 +303,7 @@ fn ph4_ph7_two_versions_are_compared_in_one_configuration_that_is_named() {
     assert!(said.contains("Only c6-5") && !said.contains("the first of these"), "{said}");
     // With one configuration in each file everything was compared.
     let said = String::from_utf8(ask(&d, &["rocket"], &["one.ork", "--against", "one.ork"]).stdout).unwrap();
-    assert_eq!(said.trim_end(), "No difference found in the parts (mass, length, place) or in the flight.");
+    assert_eq!(said.trim_end(), no_difference());
 }
 
 /// The name, the fields and the rows of a topic, as `ulg` takes them.

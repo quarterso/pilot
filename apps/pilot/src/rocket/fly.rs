@@ -8,6 +8,8 @@ use super::shape::{Air, Deploy, Form, Rocket};
 const G: f64 = 9.80665;
 /// Seconds that a flight is followed.
 const LONGEST: f64 = 1200.;
+/// What is said, once, in place of everything about a flight when there is no thrust data.
+pub const NOT_WORKED_OUT: &str = "The flight is not worked out";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Launch {
@@ -91,6 +93,16 @@ pub fn fly(r: &Rocket, m: &Motor, l: &Launch) -> Trip {
     out.liftoff = w0;
     out.lift = m.average() / (w0 * G);
     let wide = r.width();
+    let balance = || {
+        r.cp(0.3).filter(|_| wide > 0.).map(|(cp, _)| {
+            let margin = |t: f64| (cp - loaded(r, m, t).1) / wide;
+            (margin(0.), margin(m.burn()))
+        })
+    };
+    if !m.pushes() {
+        // No flight: the mass and the balance are all that the shape says.
+        return Trip { liftoff: w0, stable: balance(), ..Trip::default() };
+    }
     let front = std::f64::consts::PI * wide * wide / 4.;
     let tilt = l.lean.to_radians();
     // Into the wind is against its direction: `away` grows with the wind.
@@ -185,10 +197,7 @@ pub fn fly(r: &Rocket, m: &Motor, l: &Launch) -> Trip {
     }
     (out.time, out.drift) = (t, x);
     out.best_delay = (out.top_at - m.burn()).max(0.);
-    out.stable = r.cp(0.3).filter(|_| wide > 0.).map(|(cp, _)| {
-        let margin = |t: f64| (cp - loaded(r, m, t).1) / wide;
-        (margin(0.), margin(m.burn()))
-    });
+    out.stable = balance();
     out
 }
 
@@ -211,32 +220,40 @@ pub struct Check {
 pub fn check(r: &Rocket, m: &Motor, l: &Launch, f: &Trip) -> Vec<Check> {
     let mut out = vec![];
     let mut say = |grade, title: String, detail: &str| out.push(Check { grade, title, detail: detail.into() });
-    let not_this = r.not_this();
+    let flies = m.pushes();
+    if !flies {
+        say(Grade::Look, NOT_WORKED_OUT.into(), "There is no thrust data for a motor. Stability and mass are without a motor. Open a design that carries the thrust curve of its motor.");
+    }
+    // With nothing flown, what is wrong with the motor alone says nothing.
+    let not_this = if flies { r.not_this() } else { r.not_this_with_any_motor() };
     if !not_this.is_empty() {
         say(Grade::Stop, "These results are not for this rocket".into(), &not_this.join(" "));
     }
     let numbers = [f.top, f.fastest, f.rod_speed, f.lift, f.landing, f.stable.map_or(0., |s| s.0 + s.1)];
     if numbers.iter().any(|v| !v.is_finite()) {
-        say(Grade::Stop, "This flight cannot be calculated".into(), "A result is not a number. A size or a mass in the design is missing or wrong.");
+        say(Grade::Stop, if flies { "This flight cannot be calculated" } else { "The balance cannot be calculated" }.into(), "A result is not a number. A size or a mass in the design is missing or wrong.");
     }
     if f.time >= LONGEST {
         say(Grade::Look, "Still airborne after 20 minutes".into(), "The simulation ends there. The landing, its speed and the drift are not known. Use a smaller parachute.");
     }
     // The lower of the two: the burn can also move the center of gravity back.
     let when = |s: &(f64, f64)| if s.1 < s.0 { " after burnout" } else { "" };
+    let bare = if flies { "" } else { " This is without a motor. A motor at the back moves the CG back, so the real margin is smaller." };
     match f.stable {
         None => say(Grade::Stop, "No fins found".into(), "Nothing keeps it straight, so it would tumble."),
-        Some(s) if s.0.min(s.1) < 0. => say(Grade::Stop, format!("Not stable: {:.2} calibers{}", s.0.min(s.1), when(&s)), "The center of pressure (CP) is ahead of the center of gravity (CG), so it would turn around. Add weight in the nose, or use larger fins further back."),
-        Some(s) if s.0.min(s.1) < 1. => say(Grade::Look, format!("Barely stable: {:.2} calibers{}", s.0.min(s.1), when(&s)), "The CG should be at least one caliber (one body diameter) ahead of the center of pressure (CP)."),
-        Some((a, _)) if a > 2.5 => say(Grade::Look, format!("Very stable: {a:.2} calibers"), "Above about 2.5 calibers it turns strongly into the wind. Use smaller fins, or less weight in the nose."),
-        Some((a, _)) => say(Grade::Fine, format!("Stable: {a:.2} calibers"), "1 to 2.5 calibers is the usual target."),
+        Some(s) if s.0.min(s.1) < 0. => say(Grade::Stop, format!("Not stable: {:.2} calibers{}", s.0.min(s.1), when(&s)), &format!("The center of pressure (CP) is ahead of the center of gravity (CG), so it would turn around. Add weight in the nose, or use larger fins further back.{bare}")),
+        Some(s) if s.0.min(s.1) < 1. => say(Grade::Look, format!("Barely stable: {:.2} calibers{}", s.0.min(s.1), when(&s)), &format!("The CG should be at least one caliber (one body diameter) ahead of the center of pressure (CP).{bare}")),
+        Some((a, _)) if a > 2.5 => say(Grade::Look, format!("Very stable: {a:.2} calibers"), &format!("Above about 2.5 calibers it turns strongly into the wind. Use smaller fins, or less weight in the nose.{bare}")),
+        Some((a, _)) => say(Grade::Fine, format!("Stable: {a:.2} calibers"), &format!("1 to 2.5 calibers is the usual target.{bare}")),
     }
-    if f.rod_speed <= 0. {
-        say(Grade::Stop, "Does not leave the rod".into(), "Thrust is too low for this mass.");
-    } else if f.rod_speed < 13. {
-        say(Grade::Look, format!("Low rod exit speed: {:.1} m/s", f.rod_speed), "Below about 13 m/s (30 mph) the fins do not keep it straight yet. Use a longer rod, a stronger motor, or less mass.");
-    } else {
-        say(Grade::Fine, format!("Rod exit speed {:.1} m/s", f.rod_speed), "The usual minimum is about 13 m/s (30 mph).");
+    if flies {
+        if f.rod_speed <= 0. {
+            say(Grade::Stop, "Does not leave the rod".into(), "Thrust is too low for this mass.");
+        } else if f.rod_speed < 13. {
+            say(Grade::Look, format!("Low rod exit speed: {:.1} m/s", f.rod_speed), "Below about 13 m/s (30 mph) the fins do not keep it straight yet. Use a longer rod, a stronger motor, or less mass.");
+        } else {
+            say(Grade::Fine, format!("Rod exit speed {:.1} m/s", f.rod_speed), "The usual minimum is about 13 m/s (30 mph).");
+        }
     }
     if l.wind > 0. && f.rod_speed > 0. && l.wind > f.rod_speed / 4. {
         say(Grade::Look, format!("High wind for this rod exit speed: {:.0} m/s", l.wind), "If the wind is more than a quarter of the rod exit speed, the rocket turns far into the wind.");
@@ -244,15 +261,17 @@ pub fn check(r: &Rocket, m: &Motor, l: &Launch, f: &Trip) -> Vec<Check> {
     if l.wind > 8.94 {
         say(Grade::Stop, "Too much wind to launch".into(), "The limit in the NAR safety code is 20 mph (8.9 m/s).");
     }
-    if f.lift < 5. {
-        say(if f.lift < 3. { Grade::Stop } else { Grade::Look }, format!("Average thrust-to-weight ratio {:.1}", f.lift), "The usual minimum for launch is 5.");
-    } else {
-        say(Grade::Fine, format!("Average thrust-to-weight ratio {:.1}", f.lift), "The usual minimum is 5.");
-    }
-    match f.eject {
-        None => say(Grade::Stop, "No parachute is deployed".into(), "It would fall without braking. Add a parachute, and use a motor with a delay."),
-        Some((_, v)) if v.max(f.fastest_open) > 20. => say(Grade::Look, format!("Parachute deploys at {:.0} m/s", v.max(f.fastest_open)), "That can tear it. Choose the delay closest to the best one."),
-        Some(_) => {}
+    if flies {
+        if f.lift < 5. {
+            say(if f.lift < 3. { Grade::Stop } else { Grade::Look }, format!("Average thrust-to-weight ratio {:.1}", f.lift), "The usual minimum for launch is 5.");
+        } else {
+            say(Grade::Fine, format!("Average thrust-to-weight ratio {:.1}", f.lift), "The usual minimum is 5.");
+        }
+        match f.eject {
+            None => say(Grade::Stop, "No parachute is deployed".into(), "It would fall without braking. Add a parachute, and use a motor with a delay."),
+            Some((_, v)) if v.max(f.fastest_open) > 20. => say(Grade::Look, format!("Parachute deploys at {:.0} m/s", v.max(f.fastest_open)), "That can tear it. Choose the delay closest to the best one."),
+            Some(_) => {}
+        }
     }
     if l.delay.is_some() && f.eject.is_some() {
         let best = m.delays.iter().copied().filter(|d| *d > 0.).min_by(|a, b| (a - f.best_delay).abs().total_cmp(&(b - f.best_delay).abs()));

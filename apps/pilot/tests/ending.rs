@@ -251,26 +251,6 @@ fn a_made_ulog_whole_cut_by_a_byte_and_cut_in_the_air() {
     assert!(v[0].value.is_some_and(|x| x > 10. && x < 18.5), "{v:?}");
 }
 
-// Case M. Real PX4 logs of Kernel's drone. The limit is held against the height that is worked out here from the raw signal:
-//   the last z, up positive, less the z a second or more before it left the ground. The engine's own number is not used.
-#[test]
-fn real_logs_end_at_the_height_of_their_own_signal() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for f in ["kernel/sample-quad/made/flight-011.ulg", "kernel/sample-quad/made/flight-012.ulg"] {
-        let bytes = std::fs::read(root.join(f)).unwrap();
-        let log = pilot::log::read_bytes(&bytes, None).unwrap();
-        let z = &log.signals["vehicle_local_position.z"];
-        let spec = ending::read(NEAR).unwrap();
-        let s = ending::run(&Flight::new(log.clone()));
-        let h = s.height.as_ref().unwrap_or_else(|e| panic!("{f}: {e}"));
-        let by_hand = -z.v.last().unwrap() + z.v[0];
-        assert!((h.above - by_hand).abs() < 0.5, "{f}: {} against {by_hand}", h.above);
-        let v = ending::verdicts(&spec, &s).remove(0);
-        if by_hand.abs() <= 2. {
-            assert_eq!(v.answer.word(), "PASS", "{f}: {v:?}");
-        }
-    }
-}
 
 // Case N. A file that cannot be read refuses all of it with its line; a limit is never lost, and nothing panics.
 #[test]

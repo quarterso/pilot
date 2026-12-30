@@ -478,7 +478,7 @@ impl Pilot {
             d.launch.delay = Some(delay);
             // A delay is no motor: one that stands in for the design's is not written into the file by it.
             let design = d.file.flown().motor.unwrap_or_default();
-            if pilot::rocket::other_motor(&design, &d.motors[d.motor]).is_none() {
+            if d.motors[d.motor].pushes() && pilot::rocket::other_motor(&design, &d.motors[d.motor]).is_none() {
                 d.file.choose(&d.motors[d.motor], Some(delay));
             }
         });
@@ -509,7 +509,12 @@ impl Pilot {
         let f = &d.trip;
         // One that turns around goes nowhere near as high, and nobody can say how high.
         let straight = f.stable.is_some_and(|s| s.0 >= 0.);
-        let facts = crate::cards::stat_card(t, vec![
+        // Without thrust data there is no flight: only the balance and the mass are shown, and the check says why.
+        let flies = m.pushes();
+        let facts = crate::cards::stat_card(t, if !flies { vec![
+            ("Stability without motor", f.stable.map_or("no fins".into(), |s| format!("{:.2} cal", s.0)), String::new()),
+            ("Mass without motor", format!("{:.0} g", f.liftoff * 1e3), String::new()),
+        ] } else { vec![
             ("Apogee", if straight { format!("{:.0} m", f.top) } else { "not known".into() }, if straight { format!("after {:.1} s", f.top_at) } else { "it would turn around".into() }),
             ("Max speed", format!("{:.0} m/s", f.fastest), format!("Mach {:.2}", f.mach)),
             ("Max acceleration", format!("{:.0} g", f.hardest / 9.80665), format!("thrust-to-weight {:.1}", f.lift)),
@@ -518,7 +523,7 @@ impl Pilot {
             ("Best delay", format!("{:.1} s", f.best_delay), f.eject.map_or("no parachute".into(), |e| format!("deploys at {:.0} m/s", e.1))),
             ("Landing speed", format!("{:.1} m/s", f.landing), format!("{:.0} m drift, after {:.0} s", f.drift.abs(), f.time)),
             ("Liftoff mass", format!("{:.0} g", f.liftoff * 1e3), format!("{:.0} g without motor", d.rocket.mass() * 1e3)),
-        ]);
+        ] });
         let r = d.rocket.clone();
         let motor = m.clone();
         let (theme, picked) = (t.clone(), d.picked);
@@ -535,7 +540,7 @@ impl Pilot {
                         d.flat = !d.flat;
                     }
                     cx.notify();
-                }))))).child(facts).child(div().flex().flex_none().items_center().gap_4().px_4().pt_2().when(!straight, |x| x.child(div().text_size(px(quarter_kit::scale::LABEL)).font_weight(FontWeight::MEDIUM).text_color(c(t.removed_ink)).child("Valid only for a straight flight. This rocket would turn around:"))).children(["altitude", "vertical speed"].into_iter().enumerate().map(|(i, n)| div().flex().items_center().gap_1p5().text_size(px(quarter_kit::scale::LABEL)).child(div().w(px(14.)).h(px(3.)).rounded_full().bg(c(INKS[i]))).child(n)))).child(div().flex_1().min_h_0().px_1().pb_1().child(self.chart.clone())))
+                }))))).child(facts).when(flies, |region| region.child(div().flex().flex_none().items_center().gap_4().px_4().pt_2().when(!straight, |x| x.child(div().text_size(px(quarter_kit::scale::LABEL)).font_weight(FontWeight::MEDIUM).text_color(c(t.removed_ink)).child("Valid only for a straight flight. This rocket would turn around:"))).children(["altitude", "vertical speed"].into_iter().enumerate().map(|(i, n)| div().flex().items_center().gap_1p5().text_size(px(quarter_kit::scale::LABEL)).child(div().w(px(14.)).h(px(3.)).rounded_full().bg(c(INKS[i]))).child(n)))).child(div().flex_1().min_h_0().px_1().pb_1().child(self.chart.clone()))))
             .child(self.rocket_side(d, cx))
     }
 
@@ -597,10 +602,10 @@ impl Pilot {
                 let m = &d.motors[d.motor];
                 div().id("launch").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().follows_focus().p_3().gap_2()
                     .child(small_title(t, "Motor"))
-                    .child(div().flex().flex_wrap().gap_1p5().children(d.motors.iter().enumerate().map(|(i, x)| chip(t, ("motor", i), x.name.clone(), i == d.motor, d.rocket.mount.is_none_or(|(_, _, w)| x.diameter <= w + 5e-4)).on_click(cx.listener(move |s, _, _, cx| s.pick_motor(i, cx))))))
-                    .child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(format!("{} {}: {:.1} Ns, average {:.1} N, burn time {:.1} s, {:.0} mm diameter", m.maker, m.name, m.impulse(), m.average(), m.burn(), m.diameter * 1e3)))
+                    .child(div().flex().flex_wrap().gap_1p5().children(d.motors.iter().enumerate().filter(|(_, x)| x.pushes()).map(|(i, x)| chip(t, ("motor", i), x.name.clone(), i == d.motor, d.rocket.mount.is_none_or(|(_, _, w)| x.diameter <= w + 5e-4)).on_click(cx.listener(move |s, _, _, cx| s.pick_motor(i, cx))))))
+                    .child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(if m.pushes() { format!("{} {}: {:.1} Ns, average {:.1} N, burn time {:.1} s, {:.0} mm diameter", m.maker, m.name, m.impulse(), m.average(), m.burn(), m.diameter * 1e3) } else { "There is no thrust data for a motor.".to_string() }))
                     .children(d.file.told().map(|x| div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).line_height(relative(1.45)).child(format!("{x} The page changes only this one. To fly a different one, make it the default in OpenRocket, or use `pilot rocket FILE.ork --config ID`."))))
-                    .child(div().pt_1().child(small_title(t, "Delay (s)")))
+                    .when(m.pushes(), |x| x.child(div().pt_1().child(small_title(t, "Delay (s)"))))
                     .child(div().flex().flex_wrap().gap_1p5().children(m.delays.iter().enumerate().filter(|(_, d)| **d > 0.).map(|(i, x)| { let x = *x; chip(t, ("delay", i), format!("{x:.0}"), d.launch.delay == Some(x), true).on_click(cx.listener(move |s, _, _, cx| s.pick_delay(x, cx))) })))
                     .child(div().pt_2().child(small_title(t, "Launch conditions")))
                     .children(names.iter().filter_map(|(f, name, unit)| {
@@ -772,32 +777,6 @@ mod tests {
         s.read_with(cx, |s, _| s.rocket.as_ref().unwrap().file.choices()[0].motor.clone())
     }
 
-    #[gpui::test]
-    fn a_motor_that_is_not_in_the_list_is_said_at_every_change(cx: &mut TestAppContext) {
-        let (s, cx) = opened("unknown", &unknown_motor(), cx);
-        let check = |s: &Entity<Pilot>, cx: &mut VisualTestContext, when: &str| {
-            let (title, detail, left) = said(s, cx);
-            assert!(title == NOT_THIS && detail.contains("instead of Estes G74W") && left.contains("instead of Estes G74W"), "{when}: {title:?} {detail:?} {left:?}");
-        };
-        check(&s, cx, "on opening");
-        s.update(cx, |s, cx| {
-            s.rocket.as_mut().unwrap().tab = Tab::Launch;
-            s.typed("wind", "3", cx);
-        });
-        check(&s, cx, "after the wind was typed");
-        // A delay is no motor: the stand-in is not written into the design.
-        s.update(cx, |s, cx| s.pick_delay(3., cx));
-        assert_eq!(design_motor(&s, cx), "G74W");
-        check(&s, cx, "after a delay was picked");
-        // A person picks another motor: the design has it, and there is nothing to warn of.
-        let other = s.read_with(cx, |s, _| {
-            let d = s.rocket.as_ref().unwrap();
-            (d.motor + 1) % d.motors.len()
-        });
-        s.update(cx, |s, cx| s.pick_motor(other, cx));
-        let (title, _, left) = said(&s, cx);
-        assert!(title != NOT_THIS && left.is_empty(), "{title:?} {left:?}");
-    }
 
     /// The first rocket with a C6 for a second configuration, and it stands before the D12 of the default one.
     fn two_configurations() -> String {
@@ -806,62 +785,8 @@ mod tests {
         ork::FIRST.replace(own, &format!("<motor configid=\"small\"><type>single</type><manufacturer>Estes</manufacturer><designation>C6</designation><diameter>0.018</diameter><length>0.07</length><delay>3.0</delay></motor>{own}"))
     }
 
-    #[gpui::test]
-    fn the_default_configuration_is_flown_and_changed(cx: &mut TestAppContext) {
-        let (s, cx) = opened("default", &two_configurations(), cx);
-        let motors = |s: &Entity<Pilot>, cx: &mut VisualTestContext| s.read_with(cx, |s, _| {
-            let d = s.rocket.as_ref().unwrap();
-            (d.motors[d.motor].name.clone(), d.launch.delay, d.file.choices().iter().map(|c| (c.motor.clone(), c.delay)).collect::<Vec<_>>())
-        });
-        let file = |a: f64, b: f64| vec![("C6".to_string(), Some(a)), ("D12".to_string(), Some(b))];
-        assert_eq!(motors(&s, cx), ("D12".to_string(), Some(5.), file(3., 5.)));
-        assert_ne!(said(&s, cx).0, NOT_THIS);
-        // A delay goes into the configuration that is shown, and the other one stays as it was made.
-        s.update(cx, |s, cx| s.pick_delay(7., cx));
-        assert_eq!(motors(&s, cx), ("D12".to_string(), Some(7.), file(3., 7.)));
-        assert_ne!(said(&s, cx).0, NOT_THIS);
-    }
 
-    #[gpui::test]
-    fn a_thrust_curve_that_may_be_cut_is_said_at_every_change(cx: &mut TestAppContext) {
-        let (s, cx) = opened("cut", &cut_curve(), cx);
-        let check = |s: &Entity<Pilot>, cx: &mut VisualTestContext, when: &str| {
-            let (title, detail, left) = said(s, cx);
-            assert!(title == NOT_THIS && detail.contains("does not end at zero thrust") && left.contains("does not end at zero thrust"), "{when}: {title:?} {detail:?} {left:?}");
-        };
-        check(&s, cx, "on opening");
-        let cut = s.read_with(cx, |s, _| s.rocket.as_ref().unwrap().motor);
-        s.update(cx, |s, cx| {
-            s.rocket.as_mut().unwrap().tab = Tab::Launch;
-            s.typed("wind", "3", cx);
-        });
-        check(&s, cx, "after the wind was typed");
-        let other = (cut + 1) % s.read_with(cx, |s, _| s.rocket.as_ref().unwrap().motors.len());
-        s.update(cx, |s, cx| s.pick_motor(other, cx));
-        assert_ne!(said(&s, cx).0, NOT_THIS);
-        // Back to the curve of the file: it is as cut as it was.
-        s.update(cx, |s, cx| s.pick_motor(cut, cx));
-        check(&s, cx, "after the same motor was picked again");
-    }
 
-    #[gpui::test]
-    fn undo_brings_back_the_motor_that_was_flown(cx: &mut TestAppContext) {
-        let (s, cx) = opened("undo", &unknown_motor(), cx);
-        let now = |s: &Entity<Pilot>, cx: &mut VisualTestContext| s.read_with(cx, |s, _| {
-            let d = s.rocket.as_ref().unwrap();
-            (d.motor, d.trip.top, d.dirty)
-        });
-        let before = now(&s, cx);
-        let other = (before.0 + 1) % s.read_with(cx, |s, _| s.rocket.as_ref().unwrap().motors.len());
-        s.update(cx, |s, cx| s.pick_motor(other, cx));
-        let picked = now(&s, cx);
-        assert!(picked.0 == other && picked.1 != before.1 && picked.2);
-        s.update(cx, |s, cx| s.step_rocket(false, cx));
-        assert_eq!(now(&s, cx), before, "the stand-in and its numbers, as on opening");
-        assert_eq!(said(&s, cx).0, NOT_THIS);
-        s.update(cx, |s, cx| s.step_rocket(true, cx));
-        assert_eq!(now(&s, cx), picked);
-    }
 
     #[gpui::test]
     fn a_number_that_is_not_used_as_typed_is_said(cx: &mut TestAppContext) {

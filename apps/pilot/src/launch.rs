@@ -373,6 +373,9 @@ fn simulated_with(bytes: &[u8], config: Option<&str>) -> Result<FlightLog, ReadE
         file.pick(c).map_err(bad)?;
     }
     let (r, m, l, trip, _) = crate::rocket::fly_file(&file);
+    if !m.pushes() {
+        return Err(bad(format!("{}: there is no thrust data for the motor of this design.", crate::rocket::fly::NOT_WORKED_OUT)));
+    }
     let mut log = FlightLog { stack: STACK, ..FlightLog::default() };
     let (mut h, mut up, mut a) = (Series::default(), Series::default(), Series::default());
     for p in &trip.points {

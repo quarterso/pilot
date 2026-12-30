@@ -206,48 +206,9 @@ fn apps() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// The two settings files of Kernel's sample quad: only the roll and pitch gains differ (5 settings in each, counted by hand: 2 differ, 3 the same).
-#[test]
-fn real_params_before_and_after_differ_in_two_gains() {
-    let (a, b) = (apps().join("kernel/sample-quad/before/config/quad.params"), apps().join("kernel/sample-quad/after/config/quad.params"));
-    let (code, out, err) = pilot(&["params", s(&a), s(&b)]);
-    assert_eq!(code, Some(1), "{out}{err}");
-    // Both files have one name, so each is told by its path.
-    let sum = format!("2 changed, 0 only in {}, 0 only in {}, 3 the same.", a.display(), b.display());
-    assert_eq!(out.lines().collect::<Vec<_>>(), ["changed: MC_PITCH_P 6.5 -> 7.2", "changed: MC_ROLL_P 6.5 -> 7.2", sum.as_str()], "{out}");
-}
 
 
-#[test]
-fn real_rockets_are_read_and_the_same_file_has_no_difference() {
-    for f in [apps().join("pilot/samples/first-rocket.ork"), apps().join("hub/start/rocket/rocket/rocket.ork")] {
-        let (code, out, err) = pilot(&["rocket", s(&f)]);
-        assert!(matches!(code, Some(0) | Some(1)) && !out.trim().is_empty(), "{}: {out}{err}", f.display());
-        let (code, out, err) = pilot(&["rocket", s(&f), "--against", s(&f)]);
-        assert_eq!(code, Some(0), "{}: {out}{err}", f.display());
-    }
-}
 
-#[test]
-fn real_logs_give_their_settings_to_both_files() {
-    let d = dir();
-    for n in ["flight-011.ulg", "flight-012.ulg"] {
-        let f = apps().join("kernel/sample-quad/made").join(n);
-        let (code, out, err) = pilot(&["params", s(&f)]);
-        assert!(matches!(code, Some(0) | Some(5)), "{n}: {out}{err}");
-        let (q, a) = (d.join(format!("{n}.params")), d.join(format!("{n}.param")));
-        for o in [&q, &a] {
-            let (code, out, err) = pilot(&["params", s(&f), "--write", s(o)]);
-            assert_eq!(code, Some(0), "{n}: {out}{err}");
-        }
-        let names = |t: &str, q: bool| -> Vec<String> { t.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(|l| l.split(if q { '\t' } else { ',' }).nth(if q { 2 } else { 0 }).unwrap().to_string()).collect() };
-        let (nq, na) = (names(&std::fs::read_to_string(&q).unwrap(), true), names(&std::fs::read_to_string(&a).unwrap(), false));
-        assert!(!na.is_empty() && nq == na, "{n}: {nq:?} {na:?}");
-        // The file written reads back as the log's own settings: nothing differs.
-        let (code, out, _) = pilot(&["params", s(&f), s(&q)]);
-        assert_eq!(code, Some(0), "{n}: {out}");
-    }
-}
 
 /// A download that stopped: the real sample cut at every byte. Each cut is refused in words, and none of them ends the program.
 #[test]

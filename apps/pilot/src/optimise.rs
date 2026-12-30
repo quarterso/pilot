@@ -133,6 +133,9 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     let (ours, motors, i, flown) = ready(&file);
     let motor = &motors[i];
     base.delay = flown.delay;
+    if !motor.pushes() {
+        return Err(format!("{}: there is no thrust data for the motor of this design, so no design can be compared", fly::NOT_WORKED_OUT));
+    }
     let mut doubts: Vec<String> = ours.not_this().into_iter().map(str::to_string).collect();
     let show = |at: &[f64]| ranges.iter().zip(at).map(|(r, v)| format!("{}, {} {}", r.spot.part, r.spot.field, r.spot.show(*v))).collect::<Vec<_>>().join("; ");
     if !doubts.is_empty() {

@@ -2,6 +2,9 @@
 //! (RASP); this reads those. No motor file is included in this build. Motors are bought, never made: nothing here says
 //! how one is built.
 
+/// The name of the stand-in that is held when there is no curve at all. It has no thrust, so no flight is worked out.
+pub const NONE: &str = "none";
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Motor {
     pub name: String,
@@ -63,6 +66,11 @@ impl Motor {
     /// The most thrust of the curve, in newtons.
     pub fn peak(&self) -> f64 {
         self.curve.iter().map(|p| p.1).fold(0., f64::max)
+    }
+
+    /// Whether there is thrust data to fly with. Without it nothing of a flight is known.
+    pub fn pushes(&self) -> bool {
+        self.peak() > 0.
     }
 
     /// The class of the hobby: A is up to 2.5 Ns and each letter has twice the impulse of the one before.
@@ -173,9 +181,6 @@ pub fn told_all(text: &str) -> Result<Vec<(String, bool)>, String> {
         }
     }).collect()
 }
-
-/// The name of the stand-in that is flown when there is no curve at all.
-pub const NONE: &str = "none";
 
 /// No motor file is included in this build, so the list is empty.
 pub fn known() -> Vec<Motor> {

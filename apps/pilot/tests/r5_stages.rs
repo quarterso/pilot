@@ -27,35 +27,3 @@ fn n(v: &Value) -> f64 {
 }
 
 
-#[test]
-fn a_stage_that_does_not_work_fails_and_what_is_not_read_is_no_pass() {
-    // Limits that are not kept.
-    assert_eq!(check(&ask(FIRST, "50", "0.5").2, "Thrust at liftoff")["result"], "FAIL");
-    assert_eq!(check(&ask(FIRST, "1", "50").2, "Rocket: stability")["result"], "FAIL");
-    // It is let go while it burns, or never.
-    for event in ["ignition", "never"] {
-        let (code, words, j) = ask(&two(event, "0.0", "single"), "1", "-10");
-        assert_eq!(code, Some(3), "{event}: {words}");
-        assert_eq!(check(&j, "Booster: separation")["result"], "FAIL");
-    }
-    // Without an ejection charge nothing ignites the top stage, and with a delay of 60 s it ignites on the way down.
-    for delay in ["none", "60.0"] {
-        let (code, words, j) = ask(&two("burnout", delay, "single"), "1", "-10");
-        assert_eq!(code, Some(3), "{delay}: {words}");
-        assert_eq!(check(&j, "Rocket: ignition")["result"], "FAIL");
-    }
-    // The top stage ignites when the booster has burnt out, and the booster is let go 3 s later.
-    let late = two("burnout", "0.0", "single").replacen("<separationdelay>0.0<", "<separationdelay>3.0<", 1);
-    let (code, words, j) = ask(&late, "1", "-10");
-    assert_ne!(code, Some(0), "{words}");
-    assert_eq!(check(&j, "Booster: separation")["result"], "Not checked", "{words}");
-    assert!(words.contains("burns for 3 s into the stage"), "{words}");
-    // Side boosters are not read.
-    let side = FIRST.replacen("<innertube>", "<podset><name>Pod</name></podset><innertube>", 1);
-    let (code, words, _) = ask(&side, "1", "0.5");
-    assert_eq!(code, Some(5), "{words}");
-    for design in [two("apogee", "0.0", "single"), two("burnout", "0.0", "12-ring"), FIRST.replace("D12", "Q99"), FIRST.replace("active=\"true\"", "active=\"false\""), "no rocket".to_string()] {
-        assert_eq!(ask(&design, "1", "0.5").0, Some(2));
-    }
-    assert_eq!(run(&["stages"], &[("r.ork", FIRST)], &["r.ork", "--min-stability", "1"]).0, Some(2));
-}

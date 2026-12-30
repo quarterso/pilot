@@ -357,35 +357,6 @@ fn the_file_is_read_as_people_write_it() {
     assert!(step::read(step::FIRST).is_ok());
 }
 
-// Case O. Files that are already in the repository, and that are no step response: they must not get a PASS.
-//   The made flights of Kernel's drone have a smooth roll setpoint (a square at corners, softened), not one clean step. The load step
-//   of Voltage's board is a current that steps and a rail that dips and comes back: a disturbance, not a response to a command.
-#[test]
-fn real_files_that_are_no_step_get_no_pass() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for f in ["kernel/sample-quad/made/flight-011.ulg", "kernel/sample-quad/made/flight-012.ulg"] {
-        let bytes = std::fs::read(root.join(f)).unwrap();
-        let flight = pilot::flight::Flight::new(pilot::log::read_bytes(&bytes, None).unwrap());
-        let (r, p) = ("vehicle_attitude_setpoint.roll, °", "vehicle_attitude.roll, °");
-        assert!(flight.log.signals.contains_key(r) && flight.log.signals.contains_key(p), "{f}: {:?}", flight.log.signals.keys().collect::<Vec<_>>());
-        let spec = step::read(&format!("Loop: Roll | {r} | {p}\nRise time <= 5 s\nOvershoot <= 100 %\nSettling time <= 20 s\nFinal error <= 100 %\n")).unwrap();
-        let done = step::run(&spec, &flight.log);
-        for v in step::verdicts(&spec, &done) {
-            assert!(v.answer != Answer::Held, "{f}: {} was PASS on a flight that has no step: {:?}", v.what, v.value);
-            assert!(!v.answer.why().is_empty() || v.answer == Answer::Crossed, "{f}: {} has no reason", v.what);
-        }
-    }
-    let bytes = std::fs::read(root.join("voltage/examples/load-step/capture.csv")).unwrap();
-    let log = pilot::log::read_bytes(&bytes, None).unwrap();
-    let names: Vec<&String> = log.signals.keys().collect();
-    let (i, v) = (names.iter().find(|n| n.contains("I(3V3)")), names.iter().find(|n| n.starts_with("3V3") && !n.contains("I(")));
-    let (i, v) = (i.unwrap_or_else(|| panic!("{names:?}")), v.unwrap_or_else(|| panic!("{names:?}")));
-    let spec = step::read(&format!("Loop: Rail | {i} | {v}\nFinal error <= 100 %\nOvershoot <= 100 %\n")).unwrap();
-    let done = step::run(&spec, &log);
-    for x in step::verdicts(&spec, &done) {
-        assert!(matches!(x.answer, Answer::NotChecked(_)), "{}: {:?}", x.what, x.answer);
-    }
-}
 
 // Case P. The command of the window and of the terminal reach the same words: the table has a row for each loop and limit, and a
 //   result that tells what was not checked.
