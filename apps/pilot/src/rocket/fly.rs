@@ -231,7 +231,7 @@ pub fn check(r: &Rocket, m: &Motor, l: &Launch, f: &Trip) -> Vec<Check> {
     }
     let numbers = [f.top, f.fastest, f.rod_speed, f.lift, f.landing, f.stable.map_or(0., |s| s.0 + s.1)];
     if numbers.iter().any(|v| !v.is_finite()) {
-        say(Grade::Stop, if flies { "This flight cannot be calculated" } else { "The balance cannot be calculated" }.into(), "A result is not a number. A size or a mass in the design is missing or wrong.");
+        say(Grade::Stop, if flies { "This flight cannot be calculated" } else { "Where it balances cannot be calculated" }.into(), "A result is not a number. A size or a mass in the design is missing or wrong.");
     }
     if f.time >= LONGEST {
         say(Grade::Look, "Still airborne after 20 minutes".into(), "The simulation ends there. The landing, its speed and the drift are not known. Use a smaller parachute.");
