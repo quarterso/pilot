@@ -37,8 +37,8 @@ usage: pilot rocket FILE.ork --motors FOLDER --height METRES [--max-class LETTER
   simulates a rocket with the motor of its default configuration, and names it and the others; --config takes another one by its id or name (rod 1 m, wind 2 m/s and straight up unless --rod, --wind and --angle say otherwise; --angle is the lean of the rod from straight up, 0 to 45, into the wind unless --direction with); says the rod exit speed and the thrust-to-weight ratio against the usual 13 m/s and 5; --csv writes the flight as a table; exit 0 no stop, 1 a check says stop, 2 could not start, 5 the flight is not worked out, as there is no thrust data for a motor
 usage: pilot rocket A.ork --against B.ork
   what changed between two versions of a rocket (parts, motor) and what it does to the flight; exit 0 no difference found, 1 different, 2 could not start
-usage: pilot motor FILE.eng
-  reads the thrust curves of a RASP .eng file: burn time, total impulse and class, average and peak thrust; exit 0, 5 a curve that may be cut is not vouched for, 2 could not start
+usage: pilot motor FILE.eng|FILE.rse
+  reads the thrust curves of a RASP .eng or RockSim .rse file: burn time, total impulse and class, average and peak thrust; exit 0, 5 a curve that may be cut is not vouched for, 2 could not start
 usage: pilot params LOG [--json]
   the settings that were changed while the log ran, with both values and the time; exit 0, 5 not checked (no settings in the log, a telemetry log, dropouts or damaged bytes, or the end of the file was not read), 2 could not start
 usage: pilot params A B [--json]

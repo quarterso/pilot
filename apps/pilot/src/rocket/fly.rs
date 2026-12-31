@@ -236,6 +236,14 @@ pub fn check(r: &Rocket, m: &Motor, l: &Launch, f: &Trip) -> Vec<Check> {
     if f.time >= LONGEST {
         say(Grade::Look, "Still airborne after 20 minutes".into(), "The simulation ends there. The landing, its speed and the drift are not known. Use a smaller parachute.");
     }
+    let mut body: Vec<_> = r.parts.iter().filter(|p| matches!(p.form, Form::Cone { .. } | Form::Tube { .. })).collect();
+    body.sort_by(|a, b| a.at.total_cmp(&b.at));
+    for pair in body.windows(2) {
+        let (a, b) = (pair[0].form.radius(1., pair[0].length), pair[1].form.radius(0., pair[1].length));
+        if (a - b).abs() > 5e-4 {
+            say(Grade::Look, format!("Step in the body behind {}", pair[0].name), &format!("It is {:.1} mm wide there, and {} is {:.1} mm wide. Make the two diameters the same, or use a transition.", a * 2e3, pair[1].name, b * 2e3));
+        }
+    }
     // The lower of the two: the burn can also move the center of gravity back.
     let when = |s: &(f64, f64)| if s.1 < s.0 { " after burnout" } else { "" };
     let bare = if flies { "" } else { " This is without a motor. A motor at the back moves the CG back, so the real margin is smaller." };

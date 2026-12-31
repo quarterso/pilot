@@ -10,6 +10,9 @@ use super::fly::{Launch, Trip};
 use super::motor::Motor;
 use super::shape::{Deploy, Edge, Form, Nose, Part, Rocket, shell};
 
+mod build;
+pub use build::{BLANK, KINDS};
+
 #[derive(Debug, Clone)]
 pub struct File {
     root: Element,
@@ -685,6 +688,11 @@ impl File {
             }
         }
         let own = self.flown().id;
+        // A tube for a motor that has none in it yet gets one.
+        if self.root.get_child("rocket").and_then(|r| first(r, &own)).is_none() && !self.make_motor(&own) {
+            return;
+        }
+        let own = self.flown().id;
         let Some(way) = self.root.get_child("rocket").and_then(|r| first(r, &own)) else { return };
         let Some(mut c) = self.root.get_mut_child("rocket") else { return };
         for i in way {
@@ -745,6 +753,16 @@ impl File {
     /// Changes one value of a part, such as "length" or "overridemass". All else stays as it is.
     pub fn set(&mut self, node: &[usize], field: &str, value: &str) -> bool {
         let Some(e) = self.at(node) else { return false };
+        // A shoulder that fitted into the tube behind keeps fitting when the nose gets wider or narrower.
+        if field == "aftradius" {
+            if let (Some(was), Some(shoulder), Ok(now)) = (num(e, "aftradius"), num(e, "aftshoulderradius"), value.parse::<f64>()) {
+                if (0. ..=0.002).contains(&(was - shoulder)) {
+                    if let Some(s) = e.get_mut_child("aftshoulderradius") {
+                        s.children = vec![XMLNode::Text(format!("{}", ((now - (was - shoulder)).max(0.) * 1e7).round() / 1e7))];
+                    }
+                }
+            }
+        }
         let text = vec![XMLNode::Text(value.into())];
         match e.get_mut_child(field) {
             Some(c) => c.children = text,

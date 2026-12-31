@@ -19,7 +19,7 @@ use shape::Rocket;
 
 /// Whether a motor is the one of the design: its name, and its maker as far as both are known. "Estes Industries" is Estes, and a
 /// C6 of Quest is no C6 of Estes: its curve is another one.
-fn is_design(design: &ork::Choice, m: &Motor) -> bool {
+pub fn is_design(design: &ork::Choice, m: &Motor) -> bool {
     let (a, b) = (design.maker.trim().to_lowercase(), m.maker.trim().to_lowercase());
     m.name == design.motor && (a.contains(&b) || b.contains(&a))
 }
@@ -28,7 +28,23 @@ fn is_design(design: &ork::Choice, m: &Motor) -> bool {
 /// first that fits, and its own delay. A plugged motor keeps none: it fires no ejection charge. The file's own motor is the one of
 /// the configuration that [`ork::File::flown`] gives, and [`ork::File::pick`] chooses another.
 pub fn ready(file: &ork::File) -> (Rocket, Vec<Motor>, usize, Launch) {
+    ready_with(file, &[])
+}
+
+/// The motors of `more` among `motors`: one of the same name and maker takes its place, so the numbers of the others stay.
+pub fn add_motors(motors: &mut Vec<Motor>, more: &[Motor]) {
+    for m in more {
+        match motors.iter_mut().find(|x| x.name == m.name && x.maker == m.maker) {
+            Some(x) => *x = m.clone(),
+            None => motors.push(m.clone()),
+        }
+    }
+}
+
+/// [`ready`], with motors that a person has given from files of their own.
+pub fn ready_with(file: &ork::File, more: &[Motor]) -> (Rocket, Vec<Motor>, usize, Launch) {
     let mut motors = motor::known();
+    add_motors(&mut motors, more);
     let choice = file.flown().motor.unwrap_or_default();
     let mut rocket = file.rocket();
     let wide = rocket.mount.map_or(0., |m| m.2);

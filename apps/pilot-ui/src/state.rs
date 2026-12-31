@@ -61,6 +61,8 @@ pub struct Pilot {
     pub open: Option<Open>,
     /// A rocket is in front, not a flight.
     pub rocket: Option<crate::rocket::Desk>,
+    /// Motors that were read from files of the person, for every rocket that is opened from here on.
+    pub motor_files: Vec<pilot::rocket::motor::Motor>,
     /// An aircraft is in front.
     pub plane: Option<crate::plane::Craft>,
     /// A list before a flight is in front.
@@ -277,7 +279,7 @@ impl Pilot {
         window.focus(&focus, cx);
         quarter_kit::keep_focus(&focus, window, cx);
         let mut s = Pilot {
-            focus, menu, theme, home: true, open: None, rocket: None, plane: None, check: None, book: None, steps: None, vibes: None, gps: None, track: None, sensors: None, checks: Default::default(), saving: None, looking: None, day: None, part: None, held: None, other: None, fresh: Default::default(), before: None, view: None, span: None, response: vec![], noise: vec![], xy: vec![], xy_names: Default::default(), picked: vec![], chart, side: Side::Looks, glide: [quarter_kit::Glide::at(0.); 6], at: [0.; 6], find, rows: vec![], unfolded: Default::default(),
+            focus, menu, theme, home: true, open: None, rocket: None, motor_files: vec![], plane: None, check: None, book: None, steps: None, vibes: None, gps: None, track: None, sensors: None, checks: Default::default(), saving: None, looking: None, day: None, part: None, held: None, other: None, fresh: Default::default(), before: None, view: None, span: None, response: vec![], noise: vec![], xy: vec![], xy_names: Default::default(), picked: vec![], chart, side: Side::Looks, glide: [quarter_kit::Glide::at(0.); 6], at: [0.; 6], find, rows: vec![], unfolded: Default::default(),
             scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), find_setting, formula, recent, notice: None, slow: false, ticket: 0, company, who, craft, note, notes: vec![], _seen: seen, asking: false, note_asked: false, note_let_go: false, after: None, handle: window.window_handle(),
             // A test keeps nothing unless it says where.
             drafts: if cfg!(test) { Default::default() } else { quarter_kit::drafts::Keeper::new("Pilot") },
@@ -1551,7 +1553,7 @@ fn the_one_before(path: &Path) -> Option<PathBuf> {
 fn other_kind(path: &Path, why: &str) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "param" | "params" | "parm" => Some("it is a file of parameters, not a flight log. Open a flight log first, then Param and \"Compare with parameter file…\""),
-        "eng" => Some("it is a motor's thrust curve, not a flight log. This window does not open motor files"),
+        "eng" => Some("it is a motor's thrust curve, not a flight log. Open it on the page of a rocket, under Motor and launch"),
         "plan" | "waypoints" => Some("it is a mission, not a flight log. This window does not open missions"),
         "dat" if why == "no_time" => Some("it is not a flight log. If it is an airfoil, put it in the folder of an aircraft and type its name as the airfoil at the root or tip of a wing"),
         _ => None,

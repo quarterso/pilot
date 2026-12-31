@@ -119,6 +119,70 @@ fn whole(m: Motor) -> Result<Motor, String> {
     if m.curve.len() > 1 { Ok(m) } else { Err(format!("{}: it has no thrust curve, so the file may be cut", m.name)) }
 }
 
+/// Reads a RockSim `.rse` file, which is XML: each `engine` with its sizes in millimetres, its masses in grams and
+/// the points of its curve. One file can hold several.
+pub fn read_rse(text: &str) -> Result<Vec<Motor>, String> {
+    use xmltree::{Element, XMLNode};
+    fn engines<'a>(e: &'a Element, out: &mut Vec<&'a Element>) {
+        if e.name == "engine" {
+            out.push(e);
+        }
+        e.children.iter().filter_map(XMLNode::as_element).for_each(|c| engines(c, out));
+    }
+    if super::ork::too_deep(text.as_bytes()) {
+        return Err("it is nested too deep".into());
+    }
+    let root = Element::parse(text.trim_start_matches('\u{feff}').trim_start().as_bytes()).map_err(|e| format!("it is not a RockSim motor file, or it is cut: {e}"))?;
+    let mut all = vec![];
+    engines(&root, &mut all);
+    let mut out = vec![];
+    for e in all {
+        let text = |n: &str| e.attributes.get(n).map(|v| v.trim().to_string()).unwrap_or_default();
+        let name = text("code");
+        let num = |n: &str| text(n).parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{name}: {n} is not a number"));
+        let (wide, long, propellant, total) = (num("dia")?, num("len")?, num("propWt")? / 1e3, num("initWt")? / 1e3);
+        if name.is_empty() || wide <= 0. || long < 0. || propellant < 0. || total <= 0. || propellant > total {
+            return Err(format!("{name}: it has a size or a mass that no motor has"));
+        }
+        let mut curve: Vec<(f64, f64)> = vec![];
+        for p in e.get_child("data").iter().flat_map(|d| d.children.iter().filter_map(XMLNode::as_element)).filter(|p| p.name == "eng-data") {
+            let at = |n: &str| p.attributes.get(n).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+            let (Some(t), Some(f)) = (at("t"), at("f")) else { return Err(format!("{name}: a point of its curve is not two numbers")) };
+            if t < curve.last().map_or(0., |p| p.0) || f < 0. {
+                return Err(format!("{name}: time must increase and thrust cannot be negative"));
+            }
+            curve.push((t, f));
+        }
+        let delays = text("delays").split(['-', ',']).filter_map(|d| d.trim().parse().ok()).collect();
+        out.push(whole(Motor { name, maker: text("mfg"), diameter: wide / 1e3, length: long / 1e3, delays, propellant, total, curve })?);
+    }
+    if out.is_empty() { Err("there is no motor in it".into()) } else { Ok(out) }
+}
+
+/// A `.rse` file when it begins with a tag, else a `.eng` file.
+pub fn read_any(text: &str) -> Result<Vec<Motor>, String> {
+    if text.trim_start_matches('\u{feff}').trim_start().starts_with('<') { read_rse(text) } else { read(text) }
+}
+
+/// The motors of a file that somebody gives, which can be flown as they are, and why the others of it are left out. A
+/// curve that may be cut is left out: flown as it stands it has less impulse than the motor.
+pub fn usable(text: &str) -> Result<(Vec<Motor>, Vec<String>), String> {
+    let mut all = read_any(text)?;
+    let mut out = vec![];
+    if let Some(why) = cut_reason(text).filter(|_| !text.trim_start_matches('\u{feff}').trim_start().starts_with('<')) {
+        out.extend(all.pop().map(|m| format!("{}: {why}", m.name)));
+    }
+    let mut good = vec![];
+    for m in all {
+        match m.told() {
+            Ok((_, true)) => good.push(m),
+            Ok(_) => out.push(format!("{}: the curve does not end at zero thrust, so it may be cut", m.name)),
+            Err(e) => out.push(e),
+        }
+    }
+    if good.is_empty() { Err(out.join(". ")) } else { Ok((good, out)) }
+}
+
 /// Reads a `.eng` file: comments, a line about the motor, then time and thrust. One file can hold several.
 pub fn read(text: &str) -> Result<Vec<Motor>, String> {
     let mut out: Vec<Motor> = vec![];
@@ -170,8 +234,8 @@ pub fn cut_reason(text: &str) -> Option<String> {
 /// What `pilot motor` tells of every motor of a file, and whether it is vouched for. The last motor of a file that may be cut
 /// at its end is not.
 pub fn told_all(text: &str) -> Result<Vec<(String, bool)>, String> {
-    let all = read(text)?;
-    let may = cut_reason(text);
+    let all = read_any(text)?;
+    let may = cut_reason(text).filter(|_| !text.trim_start_matches('\u{feff}').trim_start().starts_with('<'));
     let n = all.len();
     all.iter().enumerate().map(|(i, m)| {
         let (t, ok) = m.told().map_err(|e| e.to_string())?;

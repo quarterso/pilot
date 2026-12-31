@@ -36,6 +36,8 @@ Not checked means Pilot could not decide. It is never a pass. Anything blank, mi
 **Design rocket** starts with an example: 163 g at liftoff, 119 g without the motor, a D12 motor and room for a flight computer. You can also open your own OpenRocket file (`.ork`).
 
 - The drawing is to scale. The blue dot is the center of gravity (CG), the red one the center of pressure (CP). The CP must be behind the CG.
+- **New** starts a rocket of your own from a nose and one tube. **Add a part** under the list puts in fins, a motor tube, a parachute, a weight, a launch lug or another tube; it goes into or behind the part that is picked. **Remove part** takes one out, with what is in it. **From nose tip** moves a part.
+- **Open motor file** on **Motor and launch** reads a thrust curve of your own (`.eng` or `.rse`) and puts its motor into the design. A curve that may be cut is not used. The `.ork` file keeps the name of the motor, not its curve, so open the motor file again after you start Pilot again.
 - Select a part on the left and change it. Apogee, speed, landing speed and the checks update at once. **Ctrl+Z** undoes a change, **Ctrl+Y** redoes it.
 - **Weighed** replaces the calculated mass. Enter the measured mass as soon as a part exists.
 - **Motor and launch** has the delay, the rod, the wind and the launch site. **No motor file is included in this build**, so a design flies only when its file carries the thrust curve of its motor. Launch conditions are not part of a rocket file. Pilot asks before they are lost.

@@ -33,16 +33,22 @@ pub enum Tab {
 /// that unit are one of the file's.
 type Field = (&'static str, &'static str, &'static str, f64);
 
+/// Where a part begins. No value of the file by this name: the file says it from the front, the middle or the back.
+const AT: Field = ("at", "From nose tip", "mm", 1e3);
+
 fn fields(kind: &str) -> &'static [Field] {
     const WEIGHED: Field = ("overridemass", "Weighed", "g", 1e3);
     match kind {
-        "nose cone" | "transition" => &[("length", "Length", "mm", 1e3), ("thickness", "Wall", "mm", 1e3), WEIGHED],
-        "body tube" | "inner tube" | "coupler" => &[("length", "Length", "mm", 1e3), ("thickness", "Wall", "mm", 1e3), WEIGHED],
-        "fins" => &[("fincount", "Number of fins", "", 1.), ("rootchord", "Root chord", "mm", 1e3), ("tipchord", "Tip chord", "mm", 1e3), ("height", "Span", "mm", 1e3), ("sweeplength", "Sweep", "mm", 1e3), ("thickness", "Thickness", "mm", 1e3), WEIGHED],
-        "parachute" => &[("diameter", "Diameter", "mm", 1e3), WEIGHED],
-        "weight" => &[("mass", "Mass", "g", 1e3)],
-        "shock cord" => &[("cordlength", "Length", "mm", 1e3), WEIGHED],
-        _ => &[("length", "Length", "mm", 1e3), WEIGHED],
+        // A radius in the file is shown as the diameter, which is what a tube is sold by.
+        "nose cone" => &[("length", "Length", "mm", 1e3), ("aftradius", "Outer diameter", "mm", 2e3), ("thickness", "Wall", "mm", 1e3), WEIGHED],
+        "transition" => &[("length", "Length", "mm", 1e3), ("foreradius", "Front diameter", "mm", 2e3), ("aftradius", "Back diameter", "mm", 2e3), ("thickness", "Wall", "mm", 1e3), WEIGHED],
+        "body tube" => &[("length", "Length", "mm", 1e3), ("radius", "Outer diameter", "mm", 2e3), ("thickness", "Wall", "mm", 1e3), WEIGHED],
+        "inner tube" | "coupler" => &[AT, ("length", "Length", "mm", 1e3), ("outerradius", "Outer diameter", "mm", 2e3), ("thickness", "Wall", "mm", 1e3), WEIGHED],
+        "fins" => &[AT, ("fincount", "Number of fins", "", 1.), ("rootchord", "Root chord", "mm", 1e3), ("tipchord", "Tip chord", "mm", 1e3), ("height", "Span", "mm", 1e3), ("sweeplength", "Sweep", "mm", 1e3), ("thickness", "Thickness", "mm", 1e3), WEIGHED],
+        "parachute" => &[AT, ("diameter", "Diameter", "mm", 1e3), WEIGHED],
+        "weight" => &[AT, ("mass", "Mass", "g", 1e3)],
+        "shock cord" => &[AT, ("cordlength", "Length", "mm", 1e3), WEIGHED],
+        _ => &[AT, ("length", "Length", "mm", 1e3), WEIGHED],
     }
 }
 
@@ -104,6 +110,20 @@ impl Desk {
 impl Desk {
     fn new(file: File, path: Option<PathBuf>) -> Desk {
         let (rocket, motors, motor, launch) = pilot::rocket::ready(&file);
+        Desk::with(file, path, rocket, motors, motor, launch)
+    }
+
+    /// Takes in motors from a person's own file. The one that the design names is flown from here on.
+    fn take_motors(&mut self, more: &[Motor]) {
+        pilot::rocket::add_motors(&mut self.motors, more);
+        let design = self.file.flown().motor.unwrap_or_default();
+        if let Some(i) = self.motors.iter().position(|m| more.iter().any(|x| x.name == m.name && x.maker == m.maker) && pilot::rocket::is_design(&design, m)) {
+            (self.motor, self.cut) = (i, None);
+        }
+        self.work();
+    }
+
+    fn with(file: File, path: Option<PathBuf>, rocket: Rocket, motors: Vec<Motor>, motor: usize, launch: Launch) -> Desk {
         let cut = rocket.left_out.iter().any(|l| l == CUT_CURVE).then_some(motor);
         let mut d = Desk { file, path, rocket, motors, motor, cut, launch, trip: Trip::default(), checks: vec![], picked: None, tab: Tab::Checks, dirty: false, boxes: vec![], undo: History::default(), saved: None, calm: Launch::default(), closing: false, solid: None, bodies: vec![], flat: false, watch: Watch::default() };
         (d.saved, d.calm) = (d.file.write().ok(), d.launch.clone());
@@ -156,7 +176,7 @@ impl Desk {
         } else {
             let p = self.picked.and_then(|i| self.rocket.parts.get(i))?;
             let (name, _, _, k) = fields(p.kind).iter().find(|f| f.0 == field).copied()?;
-            self.file.get(&p.node, name).and_then(|v| v.split_whitespace().last()?.parse::<f64>().ok()).map(|v| (v * k * 1000.).round() / 1000.)
+            shown(&self.file, p, name, k)
         };
         let typed = if quarter_units::typed::two_ways(text) { None } else { text.trim().replace(',', ".").parse::<f64>().ok() };
         match (used, typed) {
@@ -179,6 +199,12 @@ impl Desk {
         self.trip = fly::fly(&self.rocket, m, &self.launch);
         self.checks = fly::check(&self.rocket, m, &self.launch, &self.trip);
     }
+}
+
+/// The value of a box as the rocket has it now, in the unit of the box.
+fn shown(file: &File, p: &Part, name: &str, k: f64) -> Option<f64> {
+    let v = if name == AT.0 { Some(p.at) } else { file.get(&p.node, name).and_then(|v| v.split_whitespace().last()?.parse::<f64>().ok()) };
+    v.map(|v| (v * k * 1000.).round() / 1000.)
 }
 
 impl Pilot {
@@ -251,7 +277,90 @@ impl Pilot {
         self.say_back("the new rocket", old, cx);
     }
 
-    fn show_rocket(&mut self, d: Desk, cx: &mut Context<Self>) {
+    /// A rocket of one's own, from a nose and one tube.
+    pub fn new_rocket(&mut self, cx: &mut Context<Self>) {
+        if !self.may_go_then(cx, move |s, cx| s.new_rocket(cx)) { return }
+        if let Ok(f) = ork::open(ork::BLANK.as_bytes()) {
+            self.show_rocket(Desk::new(f, None), cx);
+        }
+    }
+
+    /// Adds a part, into or behind the picked one, and picks it.
+    fn add_part(&mut self, kind: &'static str, cx: &mut Context<Self>) {
+        let Some(d) = &self.rocket else { return };
+        let near = d.picked.and_then(|i| d.rocket.parts.get(i)).map(|p| p.node.clone());
+        let mut file = d.file.clone();
+        match file.add(kind, near.as_deref()) {
+            Ok(node) => {
+                self.change(cx, |d| d.file = file);
+                if let Some(d) = &mut self.rocket {
+                    d.picked = d.rocket.parts.iter().position(|p| p.node == node);
+                    d.tab = Tab::Part;
+                }
+                self.rocket_boxes(cx);
+            }
+            Err(e) => self.say(e, false, cx),
+        }
+    }
+
+    fn remove_part(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = &self.rocket else { return };
+        let Some(node) = d.picked.and_then(|i| d.rocket.parts.get(i)).map(|p| p.node.clone()) else { return };
+        let mut file = d.file.clone();
+        match file.remove(&node) {
+            Ok(()) => {
+                self.change(cx, |d| (d.file, d.picked) = (file, None));
+                self.rocket_boxes(cx);
+            }
+            Err(e) => self.say(e, false, cx),
+        }
+    }
+
+    fn ask_motor(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Open".into()) });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(p))) = rx.await
+                && let Some(f) = p.into_iter().next()
+            {
+                this.update(cx, |s, cx| s.load_motor(&f, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Reads a thrust curve file and flies its motor: the one that the design names, else the first that fits.
+    pub fn load_motor(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let read = std::fs::metadata(path).map_err(|e| e.to_string()).and_then(|m| if m.len() > 4 << 20 { Err("it is too large for a motor file".into()) } else { std::fs::read_to_string(path).map_err(|e| e.to_string()) });
+        let (motors, out) = match read.and_then(|t| pilot::rocket::motor::usable(&t)) {
+            Ok(m) => m,
+            Err(e) => return self.say(format!("Could not use {name}: {e}."), false, cx),
+        };
+        pilot::rocket::add_motors(&mut self.motor_files, &motors);
+        let Some(d) = &mut self.rocket else { return };
+        d.take_motors(&motors);
+        let design = d.file.flown().motor.unwrap_or_default();
+        let ours = |x: &Motor| motors.iter().any(|m| m.name == x.name && m.maker == x.maker);
+        let width = d.rocket.mount.map(|m| m.2);
+        let named = d.motors.iter().position(|m| ours(m) && pilot::rocket::is_design(&design, m));
+        let pick = named.or_else(|| d.motors.iter().position(|m| ours(m) && width.is_some_and(|w| m.diameter <= w + 5e-4))).or_else(|| d.motors.iter().position(ours));
+        match (named, pick) {
+            (None, Some(i)) => self.pick_motor(i, cx),
+            _ => {
+                self.draw_trip(false, cx);
+                self.rocket_solid(cx);
+            }
+        }
+        self.rocket_boxes(cx);
+        let mut left = if out.is_empty() { String::new() } else { format!(" Not used: {}.", out.join(". ")) };
+        if self.rocket.as_ref().is_some_and(|d| d.rocket.mount.is_none()) {
+            left += " Add a motor tube and press the motor to put it in the design.";
+        }
+        self.say(format!("Read {} motor{} from {name}.{left}", motors.len(), if motors.len() == 1 { "" } else { "s" }), true, cx);
+    }
+
+    fn show_rocket(&mut self, mut d: Desk, cx: &mut Context<Self>) {
+        d.take_motors(&self.motor_files);
         self.page_changes();
         self.rocket = Some(d);
         (self.home, self.open, self.other, self.plane, self.check, self.book, self.part, self.notice) = (false, None, None, None, None, None, None, None);
@@ -376,8 +485,7 @@ impl Pilot {
         let mut made: Vec<(String, String, &'static str)> = vec![];
         match (d.tab, d.picked.and_then(|i| d.rocket.parts.get(i))) {
             (Tab::Part, Some(p)) => made.extend(fields(p.kind).iter().map(|(f, _, _, k)| {
-                let v = d.file.get(&p.node, f).and_then(|v| v.split_whitespace().last()?.parse::<f64>().ok());
-                (f.to_string(), v.map(|v| pilot::flight::short((v * k * 1000.).round() / 1000.)).unwrap_or_default(), if *f == "overridemass" { "not entered" } else { "" })
+                (f.to_string(), shown(&d.file, p, f, *k).map(pilot::flight::short).unwrap_or_default(), if *f == "overridemass" { "not entered" } else { "" })
             })),
             (Tab::Launch, _) => {
                 let l = &d.launch;
@@ -446,7 +554,13 @@ impl Pilot {
             }
             return;
         }
-        let same = d.file.get(&p.node, name).and_then(|v| v.parse::<f64>().ok());
+        if name == AT.0 {
+            let Some(to) = number.map(|v| v / k).filter(|to| (to - p.at).abs() > 5e-7) else { return };
+            return self.change(cx, |d| {
+                d.file.move_to(&p.node, to);
+            });
+        }
+        let same = d.file.get(&p.node, name).and_then(|v| v.split_whitespace().last()?.parse::<f64>().ok());
         let Some(v) = number.filter(|v| *v > 0.).map(|v| v / k) else { return };
         if same.is_some_and(|s| (s - v).abs() < 1e-12) {
             return;
@@ -547,7 +661,7 @@ impl Pilot {
     fn rocket_parts(&self, d: &Desk, cx: &Context<Self>) -> Div {
         let t = &self.theme;
         quarter_kit::dock::region(t).flex().flex_col().flex_none().w(px(246.)).min_h_0()
-            .child(div().flex().items_center().justify_between().px_4().pt_4().pb_2().child(div().text_size(px(quarter_kit::scale::HEAD)).font_weight(FontWeight::SEMIBOLD).child("Parts")).child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(format!("{:.1} g", d.rocket.mass() * 1e3))))
+            .child(div().flex().items_center().justify_between().px_4().pt_4().pb_2().child(div().text_size(px(quarter_kit::scale::HEAD)).font_weight(FontWeight::SEMIBOLD).child("Parts")).child(button(t, "rocket-new", "New", Some("plus"), Kind::Quiet, cx.listener(|s, _, _, cx| s.new_rocket(cx)))).child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(format!("{:.1} g", d.rocket.mass() * 1e3))))
             .child(div().id("parts").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().follows_focus().px_3().pb_2().children(d.rocket.parts.iter().enumerate().map(|(i, p)| {
                 let on = d.picked == Some(i);
                 let outside = matches!(p.form, Form::Cone { .. } | Form::Tube { .. });
@@ -566,6 +680,13 @@ impl Pilot {
                         cx.notify();
                     }))
             })))
+            .child(div().flex_none().px_3().pb_3().child(small_title(t, "Add a part")).child(div().pt_1().flex().flex_wrap().gap_1p5().children(ork::KINDS.iter().enumerate().map(|(i, kind)| {
+                let kind: &'static str = kind;
+                let fits = match kind { "nose cone" => !d.rocket.parts.iter().any(|p| p.kind == kind), "motor tube" => d.rocket.mount.is_none(), _ => true };
+                let mut name = kind.to_string();
+                name[..1].make_ascii_uppercase();
+                chip(t, ("add", i), name, false, fits).role(Role::Button).on_click(cx.listener(move |s, _, _, cx| s.add_part(kind, cx)))
+            }))))
             .when(!d.rocket.left_out.is_empty(), |x| x.child(div().flex_none().p_3().child(small_title(t, "Not simulated")).children(d.rocket.left_out.iter().map(|l| div().pt_1().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.changed_ink)).child(l.clone())))))
     }
 
@@ -587,7 +708,7 @@ impl Pilot {
                 .into_any_element(),
             Tab::Part => match d.picked.and_then(|i| d.rocket.parts.get(i)) {
                 None => div().p_4().text_color(c(t.ink_3)).child("Select a part on the left.").into_any_element(),
-                Some(p) => div().flex().flex_col().p_3().gap_2()
+                Some(p) => div().id("part").flex().flex_col().flex_1().min_h_0().overflow_y_scroll().follows_focus().p_3().gap_2()
                     .child(div().text_size(px(quarter_kit::scale::TITLE)).font_weight(FontWeight::SEMIBOLD).child(p.name.clone()))
                     .child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(format!("{}, {:.0} mm from the nose tip, {:.2} g", p.kind, p.at * 1e3, p.mass * 1e3)))
                     .children(fields(p.kind).iter().filter_map(|(f, name, unit, _)| {
@@ -595,6 +716,7 @@ impl Pilot {
                         Some(div().flex().flex_col().flex_none().child(line(name.to_string(), unit, input)).children(not_used(f, input)))
                     }))
                     .child(div().pt_1().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).line_height(relative(1.45)).child("A measured mass is better than the calculated one. Enter it as soon as the part exists."))
+                    .child(div().flex().flex_none().pt_2().child(button(t, "rocket-remove", "Remove part", Some("trash"), Kind::Quiet, cx.listener(|s, _, _, cx| s.remove_part(cx)))))
                     .into_any_element(),
             },
             Tab::Launch => {
@@ -605,6 +727,7 @@ impl Pilot {
                     .child(div().flex().flex_wrap().gap_1p5().children(d.motors.iter().enumerate().filter(|(_, x)| x.pushes()).map(|(i, x)| chip(t, ("motor", i), x.name.clone(), i == d.motor, d.rocket.mount.is_none_or(|(_, _, w)| x.diameter <= w + 5e-4)).on_click(cx.listener(move |s, _, _, cx| s.pick_motor(i, cx))))))
                     .child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(if m.pushes() { format!("{} {}: {:.1} Ns, average {:.1} N, burn time {:.1} s, {:.0} mm diameter", m.maker, m.name, m.impulse(), m.average(), m.burn(), m.diameter * 1e3) } else { "There is no thrust data for a motor.".to_string() }))
                     .children(d.file.told().map(|x| div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).line_height(relative(1.45)).child(format!("{x} The page changes only this one. To fly a different one, make it the default in OpenRocket, or use `pilot rocket FILE.ork --config ID`."))))
+                    .child(div().flex().flex_none().child(button(t, "rocket-motor-file", "Open motor file (.eng, .rse)", Some("folder-open"), Kind::Quiet, cx.listener(|s, _, _, cx| s.ask_motor(cx)))))
                     .when(m.pushes(), |x| x.child(div().pt_1().child(small_title(t, "Delay (s)"))))
                     .child(div().flex().flex_wrap().gap_1p5().children(m.delays.iter().enumerate().filter(|(_, d)| **d > 0.).map(|(i, x)| { let x = *x; chip(t, ("delay", i), format!("{x:.0}"), d.launch.delay == Some(x), true).on_click(cx.listener(move |s, _, _, cx| s.pick_delay(x, cx))) })))
                     .child(div().pt_2().child(small_title(t, "Launch conditions")))
@@ -851,5 +974,55 @@ mod tests {
         s.update(cx, |s, cx| s.typed("overridemass", "", cx));
         let after = weighs(&s, &nose, cx);
         assert!(after.0.is_none() && (after.1 - computed).abs() < 1e-12, "{after:?} {computed}");
+    }
+
+    /// A rocket is built from a nose and a tube, flown with a motor of a person's own file, saved and opened again.
+    #[gpui::test]
+    fn a_rocket_is_built_part_by_part_and_flown_with_an_own_motor(cx: &mut TestAppContext) {
+        let (s, cx) = opened("build", ork::FIRST, cx);
+        s.update(cx, |s, cx| s.new_rocket(cx));
+        let parts = |s: &Entity<Pilot>, cx: &mut VisualTestContext| s.read_with(cx, |s, _| s.rocket.as_ref().unwrap().rocket.parts.iter().map(|p| p.kind).collect::<Vec<_>>());
+        assert_eq!(parts(&s, cx), ["nose cone", "body tube"]);
+        for kind in ["fins", "motor tube", "parachute", "weight"] {
+            s.update(cx, |s, cx| s.add_part(kind, cx));
+        }
+        assert_eq!(parts(&s, cx).len(), 6);
+        // The weight is picked, since it was added last: it is moved, and undo puts it back.
+        let at = |s: &Entity<Pilot>, cx: &mut VisualTestContext| s.read_with(cx, |s, _| {
+            let d = s.rocket.as_ref().unwrap();
+            d.rocket.parts.iter().find(|p| p.kind == "weight").map(|p| p.at)
+        });
+        let was = at(&s, cx);
+        s.update(cx, |s, cx| s.typed("at", "50", cx));
+        assert!(at(&s, cx).is_some_and(|a| (a - 0.05).abs() < 1e-9), "{:?}", at(&s, cx));
+        s.update(cx, |s, cx| s.step_rocket(false, cx));
+        assert_eq!(at(&s, cx), was);
+        // 0.1 s up to 20 N, 1 s flat, 0.1 s down: 1 + 20 + 1 = 22 Ns.
+        let dir = std::env::temp_dir().join(format!("pilot-motor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let eng = dir.join("own.eng");
+        std::fs::write(&eng, "T20 24 70 3-5-7 0.012 0.040 Test\n0.1 20\n1.1 20\n1.2 0\n").unwrap();
+        s.update(cx, |s, cx| s.load_motor(&eng, cx));
+        let (name, impulse, top, liftoff, dry, written, saved) = s.read_with(cx, |s, _| {
+            let d = s.rocket.as_ref().unwrap();
+            let m = &d.motors[d.motor];
+            (m.name.clone(), m.impulse(), d.trip.top, d.trip.liftoff, d.rocket.mass(), d.file.flown().motor.unwrap_or_default().motor, d.file.write().unwrap())
+        });
+        assert_eq!((name.as_str(), written.as_str()), ("T20", "T20"));
+        assert!((impulse - 22.).abs() < 1e-9 && (liftoff - dry - 0.040).abs() < 1e-12 && top > 20., "{impulse} {liftoff} {dry} {top}");
+        // Opened again in the same window, the motor is still there and no other one stands in for it.
+        let file = dir.join("built.ork");
+        std::fs::write(&file, &saved).unwrap();
+        s.update(cx, |s, cx| {
+            s.rocket = None;
+            s.open_rocket(file.clone(), cx);
+        });
+        s.read_with(cx, |s, _| {
+            let d = s.rocket.as_ref().unwrap();
+            assert_eq!(d.motors[d.motor].name, "T20");
+            assert_eq!(d.trip.top, top);
+            assert!(!d.dirty && d.rocket.not_this().is_empty(), "{:?}", d.rocket.not_this());
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

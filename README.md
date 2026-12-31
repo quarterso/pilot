@@ -15,7 +15,7 @@ From our own list of the daily and weekly jobs of this field, as of 14 to 16 Dec
 ## What is not proven
 
 - **This is pre-release software, built with Claude Code.** No engineer outside the project is known to have used it for real work. Do not rely on an answer without your own check.
-- This copy was built and its tests were run on 30 December 2026 on Ubuntu under Windows (WSL). It has not been tried by a person on Windows or macOS, and the ten minute try below has not been run on it.
+- This copy was built and its tests were run on 31 December 2026 on Ubuntu under Windows (WSL). It has not been tried by a person on Windows or macOS, and the ten minute try below has not been run on it.
 - **No rocket motor file is included**, because the one we had came without a licence. A design that carries its own thrust curve still flies, and `pilot motor FILE.eng` and `--motors FILE.eng` read your own files. The sample rockets are not flown.
 - Some tests need files that are not in this repository. They were removed, and other tests may fail for the same reason.
 
@@ -30,7 +30,7 @@ Downloads are under [Releases](../../releases). If there are none yet, build the
 | Windows 10 or 11, 64 bit | `Pilot-VERSION-windows-x64.exe` | Run it. It installs for you only and needs no administrator |
 | The same, without installing | `Pilot-VERSION-windows-x64.zip` | Unpack it and open `Pilot\Pilot.exe`. Keep the folder together |
 | macOS 12 or newer | `Pilot-VERSION-macos-arm64.dmg` for Apple Silicon, `-macos-x64.dmg` for Intel | Open it and drag Pilot to Applications |
-| Linux, 64 bit, glibc 2.35 or newer | `Pilot-VERSION-linux-x64.tar.gz` | Unpack it and start `Pilot/Pilot`. `./add-to-menu.sh` in that folder adds it to your menu. You need a Vulkan driver |
+| Linux, 64 bit, glibc 2.35 or newer | `Pilot-VERSION-linux-x64.tar.xz` | Unpack it and start `Pilot/Pilot`. `./add-to-menu.sh` in that folder adds it to your menu. You need a Vulkan driver |
 
 **The builds are not signed.** Windows and macOS cannot tell who made them, and they warn you:
 
