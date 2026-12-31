@@ -473,7 +473,7 @@ fn raw(p: &Path) -> bool {
     ["bbl", "bfl"].contains(&ending(p).as_str())
 }
 
-const RAW: &str = "it is a raw Betaflight log, which Pilot does not read";
+const RAW: &str = "it is a raw Betaflight log, which Pilot does not read into a logbook";
 
 /// The day that stands in the name of the file itself.
 fn own_day(p: &Path) -> Option<i64> {

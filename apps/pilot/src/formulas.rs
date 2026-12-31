@@ -117,6 +117,28 @@ fn work_out(log: &FlightLog, lets: &[(String, Node)], names: &[String], max_gap:
     Ok(Table { t: times, cols, gaps, short })
 }
 
+/// One signal of your own for the window: "NAME = FORMULA" as `pilot derive` reads it, from the signals of a log. Times where a
+/// value is missing are left out.
+pub fn signal(log: &FlightLog, line: &str) -> Result<(String, Series), String> {
+    let (name, formula) = line.split_once('=').ok_or("write it as NAME = FORMULA, such as error = RATE.RDes - RATE.R")?;
+    let name = name.trim();
+    if name.is_empty() || !name.starts_with(|c: char| c.is_alphabetic() || c == '_') || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return Err(format!("\"{name}\" is not a name of letters, digits and _"));
+    }
+    let mut names = vec![];
+    let node = expr::parse(formula, &mut names)?;
+    if names.iter().any(|n| n == name) {
+        return Err(format!("{name} is calculated from itself"));
+    }
+    let table = work_out(log, &[(name.to_string(), node)], &names, None)?;
+    let column = table.cols.first().ok_or("the formula gives nothing")?;
+    let (t, v): (Vec<f64>, Vec<f64>) = table.t.iter().zip(column).filter(|(_, v)| v.is_finite()).map(|(t, v)| (*t, *v)).unzip();
+    if t.is_empty() {
+        return Err("the formula has a value at no time".into());
+    }
+    Ok((name.to_string(), Series { t, v }))
+}
+
 /// A heading that goes on past a full turn in place of jumping back. A hole starts it again, since the turns in it are not known.
 fn turned(v: &[f64], half: Option<f64>) -> Vec<f64> {
     let Some(half) = half else { return v.to_vec() };
@@ -425,4 +447,20 @@ pub fn find(args: &[String]) -> Result<i32, String> {
         println!("{}", field::ZERO);
     }
     Ok(code)
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn a_formula_of_the_window_gives_a_signal() {
+        let mut log = FlightLog::default();
+        let s = |k: f64| Series { t: (0..10).map(|i| i as f64).collect(), v: (0..10).map(|i| k * i as f64).collect() };
+        log.signals.insert("a".into(), s(3.));
+        log.signals.insert("b".into(), s(1.));
+        let (name, out) = signal(&log, "error = a - b").unwrap();
+        assert_eq!((name.as_str(), out.v.len(), out.v[4]), ("error", 10, 8.));
+        assert!(signal(&log, "a - b").is_err() && signal(&log, "x = x + 1").is_err() && signal(&log, "y = nothing + 1").is_err());
+    }
 }

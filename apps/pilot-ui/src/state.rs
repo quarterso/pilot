@@ -98,6 +98,13 @@ pub struct Pilot {
     pub view: Option<&'static str>,
     /// The span of time the spectrum is worked out over: between the two cursors when it was opened, else the flight.
     pub span: Option<(f64, f64)>,
+    /// The rate loop of the view in front, of this flight and of the one it is compared with: a name and its numbers in words.
+    pub response: Vec<(String, Vec<String>)>,
+    /// The points of the XY plot in front, of this flight and of the one it is compared with, and the two names.
+    pub xy: Vec<(String, Rc<Vec<(f64, f64)>>)>,
+    pub xy_names: (String, String),
+    /// The noise maps of the view in front, of this flight and of the one it is compared with.
+    pub noise: Vec<(String, Result<Rc<pilot::spectrogram::Noise>, String>)>,
     pub picked: Vec<Picked>,
     pub chart: Entity<Chart>,
     pub side: Side,
@@ -112,6 +119,8 @@ pub struct Pilot {
     pub scroll: UniformListScrollHandle,
     pub bar: Entity<BarState>,
     pub find_setting: Entity<Input>,
+    /// A signal of your own, typed as NAME = FORMULA.
+    pub formula: Entity<Input>,
     pub recent: Vec<PathBuf>,
     pub notice: Option<(String, bool)>,
     /// Reading a log takes long enough to say so.
@@ -135,6 +144,14 @@ pub struct Pilot {
     handle: gpui::AnyWindowHandle,
     /// What is not saved, kept beside the settings until it is.
     pub drafts: quarter_kit::drafts::Keeper,
+}
+
+/// The name of the view of one signal against a different one.
+pub(crate) const XY: &str = "XY";
+
+/// Whether what a view draws is not curves over the time of the flight.
+fn over_frequency(view: Option<&str>) -> bool {
+    view.is_some_and(|v| v == "Spectrum" || v == XY || pilot::rateloop::is_view(v) || pilot::spectrogram::is_view(v))
 }
 
 /// Whether a menu has this command on this page: only where it does something. What needs a flight or a folder is only there
@@ -203,6 +220,7 @@ impl Pilot {
         let chart = cx.new(|cx| Chart::new(theme.clone(), cx));
         let find = cx.new(|cx| Input::new("Find a signal", theme.clone(), cx));
         let find_setting = cx.new(|cx| Input::new("Find a parameter", theme.clone(), cx));
+        let formula = cx.new(|cx| Input::new("New signal: name = formula", theme.clone(), cx));
         let names = names_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
         let mut name = |key: &str, hint: &str| {
             let was = names.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_string();
@@ -232,6 +250,11 @@ impl Pilot {
                 }
             }),
             cx.subscribe(&find_setting, |_, _, _, cx| cx.notify()),
+            cx.subscribe(&formula, |s: &mut Self, _, e, cx| {
+                if matches!(e, InputEvent::Enter { .. }) {
+                    s.add_signal(cx);
+                }
+            }),
             cx.subscribe(&who, |s: &mut Self, _, e, cx| s.name_typed(e, cx)),
             cx.subscribe(&craft, |s: &mut Self, _, e, cx| s.name_typed(e, cx)),
             cx.observe_global_in::<quarter_kit::Prefs>(window, |s, w, cx| s.look(w, cx)),
@@ -254,8 +277,8 @@ impl Pilot {
         window.focus(&focus, cx);
         quarter_kit::keep_focus(&focus, window, cx);
         let mut s = Pilot {
-            focus, menu, theme, home: true, open: None, rocket: None, plane: None, check: None, book: None, steps: None, vibes: None, gps: None, track: None, sensors: None, checks: Default::default(), saving: None, looking: None, day: None, part: None, held: None, other: None, fresh: Default::default(), before: None, view: None, span: None, picked: vec![], chart, side: Side::Looks, glide: [quarter_kit::Glide::at(0.); 6], at: [0.; 6], find, rows: vec![], unfolded: Default::default(),
-            scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), find_setting, recent, notice: None, slow: false, ticket: 0, company, who, craft, note, notes: vec![], _seen: seen, asking: false, note_asked: false, note_let_go: false, after: None, handle: window.window_handle(),
+            focus, menu, theme, home: true, open: None, rocket: None, plane: None, check: None, book: None, steps: None, vibes: None, gps: None, track: None, sensors: None, checks: Default::default(), saving: None, looking: None, day: None, part: None, held: None, other: None, fresh: Default::default(), before: None, view: None, span: None, response: vec![], noise: vec![], xy: vec![], xy_names: Default::default(), picked: vec![], chart, side: Side::Looks, glide: [quarter_kit::Glide::at(0.); 6], at: [0.; 6], find, rows: vec![], unfolded: Default::default(),
+            scroll: UniformListScrollHandle::new(), bar: BarState::new(cx), find_setting, formula, recent, notice: None, slow: false, ticket: 0, company, who, craft, note, notes: vec![], _seen: seen, asking: false, note_asked: false, note_let_go: false, after: None, handle: window.window_handle(),
             // A test keeps nothing unless it says where.
             drafts: if cfg!(test) { Default::default() } else { quarter_kit::drafts::Keeper::new("Pilot") },
         };
@@ -665,7 +688,7 @@ impl Pilot {
             if let Some((_, p, _)) = &self.part {
                 p.update(cx, |p, cx| p.dress(t.clone(), cx));
             }
-            for i in [&self.find, &self.find_setting, &self.company, &self.who, &self.craft, &self.note] {
+            for i in [&self.find, &self.find_setting, &self.formula, &self.company, &self.who, &self.craft, &self.note] {
                 i.update(cx, |i, _| i.theme = t.clone());
             }
             cx.notify();
@@ -849,6 +872,33 @@ impl Pilot {
         }
     }
 
+    /// Two made-up flights with known rate loops, the second tune in front and the first beside it.
+    pub fn try_loops(&mut self, place: PathBuf, cx: &mut Context<Self>) {
+        let again = place.clone();
+        if !self.may_go_then(cx, move |s, cx| s.try_loops(again, cx)) { return }
+        match pilot::examples::loops(&place) {
+            Ok((first, second)) => self.work(second, cx, move |s, path, (f, sum), cx| {
+                s.before = None;
+                let title = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                s.show(Open { title, path: Some(path), sum: Some(sum), flight: Arc::new(f) }, cx);
+                s.show_view("Roll response", cx);
+                s.hold_against(first, cx);
+                s.say("Example data, not real flights.", true, cx);
+            }),
+            Err(e) => self.say(format!("{e}."), false, cx),
+        }
+    }
+
+    /// A made-up raw log of Betaflight, opened as a file of one's own is.
+    pub fn try_raw(&mut self, place: PathBuf, cx: &mut Context<Self>) {
+        let again = place.clone();
+        if !self.may_go_then(cx, move |s, cx| s.try_raw(again, cx)) { return }
+        match pilot::examples::raw_log(&place) {
+            Ok(f) => self.read(f, cx),
+            Err(e) => self.say(format!("{e}."), false, cx),
+        }
+    }
+
     pub fn show(&mut self, o: Open, cx: &mut Context<Self>) {
         // The note of the flight before was kept or let go: the same log, opened again, does not bring it back.
         if let Some(was) = self.open.as_ref().and_then(|o| o.path.clone()).filter(|p| self.drafts.holds(p)) {
@@ -943,23 +993,57 @@ impl Pilot {
     pub fn show_view(&mut self, name: &'static str, cx: &mut Context<Self>) {
         let Some(v) = self.open.as_ref().and_then(|o| o.flight.views.iter().find(|v| v.name == name)) else { return };
         self.picked = v.curves.iter().map(|(s, n, u)| Picked { signal: s.clone(), name: n.clone(), unit: u }).collect();
-        let was_spectrum = self.view == Some("Spectrum");
+        let was_spectrum = over_frequency(self.view);
         self.view = Some(name);
-        if name == "Spectrum" {
-            // Two cursors on the time curves choose the span. A second press on Spectrum keeps the one it has.
+        if over_frequency(self.view) {
+            // Two cursors on the time curves choose the span. Going between views over frequency keeps the one it has.
             if !was_spectrum {
                 let ch = self.chart.read(cx);
                 self.span = (ch.axis.as_ref() == "time" && ch.cursors.len() >= 2).then(|| (ch.cursors[0].min(ch.cursors[1]), ch.cursors[0].max(ch.cursors[1])));
             }
-            return self.draw(true, cx);
+            self.draw(true, cx);
+            return cx.notify();
         }
+        self.draw(was_spectrum, cx);
+        cx.notify();
+    }
+
+    /// Makes the signal that is typed, shows it, and lists it with the others. A signal of the log is never written over.
+    pub fn add_signal(&mut self, cx: &mut Context<Self>) {
+        let line = self.formula.read(cx).text().trim().to_string();
+        if line.is_empty() {
+            return;
+        }
+        let Some(o) = &self.open else { return };
+        let made = pilot::formulas::signal(&o.flight.log, &line).and_then(|(name, s)| {
+            if o.flight.log.signals.contains_key(&name) { Err(format!("there is a signal named {name} already: use a different name")) } else { Ok((name, s)) }
+        });
+        let (name, series) = match made {
+            Ok(x) => x,
+            Err(why) => return self.say(format!("Not made: {why}."), false, cx),
+        };
+        // The flight it is compared with gets the same signal where it has what the formula names.
+        if let Some((x, _)) = &mut self.other
+            && let Ok((n, s)) = pilot::formulas::signal(&x.flight.log, &line)
+            && !x.flight.log.signals.contains_key(&n)
+        {
+            Arc::make_mut(&mut x.flight).log.signals.insert(n, s);
+        }
+        if let Some(o) = &mut self.open {
+            Arc::make_mut(&mut o.flight).log.signals.insert(name.clone(), series);
+        }
+        let was_spectrum = over_frequency(self.view);
+        self.view = None;
+        self.picked = vec![Picked { signal: name.clone(), name, unit: "" }];
+        self.formula.update(cx, |i, cx| i.set("", cx));
+        self.list(cx);
         self.draw(was_spectrum, cx);
         cx.notify();
     }
 
     pub fn toggle(&mut self, signal: &str, cx: &mut Context<Self>) {
         // Cursors and zoom of the spectrum are in Hz, and are no moments of the flight.
-        let was_spectrum = self.view == Some("Spectrum");
+        let was_spectrum = over_frequency(self.view);
         if self.picked.iter().any(|p| p.signal == signal) {
             self.picked.retain(|p| p.signal != signal);
         } else {
@@ -977,6 +1061,18 @@ impl Pilot {
     pub(crate) fn draw(&mut self, fit: bool, cx: &mut Context<Self>) {
         if self.view == Some("Spectrum") {
             return self.draw_spectrum(cx);
+        }
+        if self.view == Some(XY) {
+            return self.draw_xy(cx);
+        }
+        if self.view.is_some_and(pilot::spectrogram::is_view) {
+            return self.draw_noise(cx);
+        }
+        if self.view.is_some_and(pilot::rateloop::is_step) {
+            return self.draw_step(cx);
+        }
+        if self.view.is_some_and(pilot::rateloop::is_view) {
+            return self.draw_response(cx);
         }
         let Some(o) = &self.open else { return };
         let mut curves = vec![];
@@ -999,6 +1095,8 @@ impl Pilot {
         self.chart.update(cx, |h, cx| {
             h.curves = curves;
             (h.axis, h.axis_unit) = ("time".into(), "s");
+            h.log = false;
+            h.empty = "No curve is picked".into();
             // A signal is not drawn across a time with no data.
             h.hole = Some(pilot::gps::longest_step);
             h.unbroken = unbroken;
@@ -1035,6 +1133,7 @@ impl Pilot {
         self.chart.update(cx, |h, cx| {
             h.curves = curves;
             (h.axis, h.axis_unit) = ("frequency".into(), "Hz");
+            h.log = false;
             h.hole = None;
             h.unbroken.clear();
             h.empty = empty.into();
@@ -1044,12 +1143,186 @@ impl Pilot {
         });
     }
 
+    /// Gain, phase and coherence of the rate loop of the view, over the span or else the time in the air; the other
+    /// flight's dashed. Gain and phase are drawn only where coherence is good.
+    fn draw_response(&mut self, cx: &mut Context<Self>) {
+        let (Some(o), Some(view)) = (&self.open, self.view) else { return };
+        let mut flights = vec![(o.title.clone(), &o.flight, 0.)];
+        if let Some((x, shift)) = self.against() {
+            flights.push((x.title.clone(), &x.flight, *shift));
+        }
+        let (mut gain, mut phase, mut coherence, mut found) = (vec![], vec![], vec![], vec![]);
+        for (i, (title, flight, shift)) in flights.into_iter().enumerate() {
+            let air = flight.air.first().zip(flight.air.last()).map(|(a, b)| (a.from, b.to));
+            let (from, to) = self.span.map(|(a, b)| (a - shift, b - shift)).or(air).unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+            let out = pilot::rateloop::pairs(&flight.log).into_iter().find(|p| p.view == view).ok_or_else(|| "this log does not have the setpoint and the rate of this loop".to_string()).and_then(|p| {
+                if let Some(why) = pilot::field::doubt_in(&flight.log, &[p.setpoint, p.rate], from, to) {
+                    return Err(why);
+                }
+                pilot::rateloop::estimate(&flight.log.signals[p.setpoint], &flight.log.signals[p.rate], from, to)
+            });
+            let out = out.map(|r| {
+                let ink = c(INKS[i % INKS.len()]);
+                let curve = |name: &str, unit: &'static str, (x, y): (Vec<f64>, Vec<f64>)| Curve { name: format!("{name}, {title}").into(), unit, ink, x: Rc::new(x), y: Rc::new(y), run: 0, dashed: i > 0 };
+                gain.push(curve("gain", "dB", r.bins.iter().filter(|b| b.good()).map(|b| (b.f, b.gain_db())).unzip()));
+                phase.push(curve("phase", "°", r.phase()));
+                coherence.push(curve("coherence", "", r.bins.iter().map(|b| (b.f, b.coherence)).unzip()));
+                pilot::rateloop::margins(&r).lines().to_vec()
+            });
+            found.push((title, out.unwrap_or_else(|why| vec![format!("Not checked: {why}")])));
+        }
+        self.response = found;
+        let curves: Vec<Curve> = gain.into_iter().chain(phase).chain(coherence).collect();
+        self.chart.update(cx, |h, cx| {
+            h.curves = curves;
+            (h.axis, h.axis_unit) = ("frequency".into(), "Hz");
+            h.log = true;
+            // A line is not drawn across frequencies that are left out for their coherence.
+            h.hole = Some(|step| step * 1.5);
+            h.unbroken.clear();
+            h.empty = "Not checked, see above".into();
+            h.cursors.clear();
+            h.fit(cx);
+            cx.notify();
+        });
+    }
+
+    /// Plots the first picked signal to the right and the second upwards, between cursors A and B when both are set.
+    pub(crate) fn plot_xy(&mut self, cx: &mut Context<Self>) {
+        self.span = match self.chart.read(cx).cursors.as_slice() {
+            &[a, b] => Some((a.min(b), a.max(b))),
+            _ => None,
+        };
+        self.view = Some(XY);
+        self.draw(true, cx);
+    }
+
+    fn draw_xy(&mut self, cx: &mut Context<Self>) {
+        let (Some(o), [x, y]) = (&self.open, self.picked.as_slice()) else { return };
+        let mut flights = vec![(o.title.clone(), &o.flight, 0.)];
+        if let Some((other, shift)) = self.against() {
+            flights.push((other.title.clone(), &other.flight, *shift));
+        }
+        let found = flights.into_iter().map(|(title, flight, shift)| {
+            let (from, to) = self.span.map_or((f64::NEG_INFINITY, f64::INFINITY), |(a, b)| (a - shift, b - shift));
+            let points = match (flight.log.signals.get(&x.signal), flight.log.signals.get(&y.signal)) {
+                (Some(x), Some(y)) => pilot::curves::against(x, y, from, to),
+                _ => vec![],
+            };
+            (title, Rc::new(points))
+        }).collect();
+        self.xy_names = (x.name.clone(), y.name.clone());
+        self.xy = found;
+        cx.notify();
+    }
+
+    /// The noise maps of the gyro of the view, over the same span. They stand in place of the curves.
+    fn draw_noise(&mut self, cx: &mut Context<Self>) {
+        let (Some(o), Some(view)) = (&self.open, self.view) else { return };
+        let mut flights = vec![(o.title.clone(), &o.flight, 0.)];
+        if let Some((x, shift)) = self.against() {
+            flights.push((x.title.clone(), &x.flight, *shift));
+        }
+        let found = flights.into_iter().map(|(title, flight, shift)| {
+            let air = flight.air.first().zip(flight.air.last()).map(|(a, b)| (a.from, b.to));
+            let (from, to) = self.span.map(|(a, b)| (a - shift, b - shift)).or(air).unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+            let signal = pilot::spectrogram::axes(&flight.log).into_iter().find(|a| a.0 == view);
+            let out = signal.ok_or_else(|| "this log does not have this gyro".to_string()).and_then(|(_, s)| pilot::spectrogram::noise(&flight.log, &s, from, to));
+            (title, out.map(Rc::new))
+        }).collect();
+        self.noise = found;
+        cx.notify();
+    }
+
+    /// The step response of the rate loop of the view, over the same span, with the other flight's dashed.
+    fn draw_step(&mut self, cx: &mut Context<Self>) {
+        let (Some(o), Some(view)) = (&self.open, self.view) else { return };
+        let mut flights = vec![(o.title.clone(), &o.flight, 0.)];
+        if let Some((x, shift)) = self.against() {
+            flights.push((x.title.clone(), &x.flight, *shift));
+        }
+        let (mut curves, mut found) = (vec![], vec![]);
+        for (i, (title, flight, shift)) in flights.into_iter().enumerate() {
+            let air = flight.air.first().zip(flight.air.last()).map(|(a, b)| (a.from, b.to));
+            let (from, to) = self.span.map(|(a, b)| (a - shift, b - shift)).or(air).unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+            let pair = pilot::rateloop::pairs(&flight.log).into_iter().find(|p| p.step == view);
+            let out = pair.ok_or_else(|| "this log does not have the setpoint and the rate of this loop".to_string()).and_then(|p| {
+                if let Some(why) = pilot::field::doubt_in(&flight.log, &[p.setpoint, p.rate], from, to) {
+                    return Err(why);
+                }
+                pilot::rateloop::step(&flight.log.signals[p.setpoint], &flight.log.signals[p.rate], from, to)
+            });
+            let mut lines = match out {
+                Ok(s) => {
+                    let lines = s.lines();
+                    curves.push(Curve { name: format!("response, {title}").into(), unit: "", ink: c(INKS[i % INKS.len()]), x: Rc::new(s.t), y: Rc::new(s.y), run: 0, dashed: i > 0 });
+                    lines
+                }
+                Err(why) => vec![format!("Not checked: {why}")],
+            };
+            // A Betaflight table has the gyro before and after its filters.
+            let axis = if view.starts_with("Roll") { 0 } else if view.starts_with("Pitch") { 1 } else { 2 };
+            if let (Some(raw), Some(filtered)) = (flight.log.signals.get(&format!("gyroUnfilt[{axis}]")), flight.log.signals.get(&format!("gyroADC[{axis}]"))) {
+                lines.push(match pilot::rateloop::filter_delay(raw, filtered, from, to) {
+                    Ok(d) => format!("Gyro filter delay: {:.1} ms", d * 1e3),
+                    Err(why) => format!("Gyro filter delay: Not checked: {why}"),
+                });
+            }
+            found.push((title, lines));
+        }
+        self.response = found;
+        if let Some(end) = curves.iter().filter_map(|c: &Curve| c.x.last().copied()).reduce(f64::max) {
+            curves.push(Curve { name: "setpoint".into(), unit: "", ink: c(self.theme.ink_3), x: Rc::new(vec![0., end]), y: Rc::new(vec![1., 1.]), run: 0, dashed: false });
+        }
+        self.chart.update(cx, |h, cx| {
+            h.curves = curves;
+            (h.axis, h.axis_unit) = ("after".into(), "s");
+            h.log = false;
+            h.hole = None;
+            h.unbroken.clear();
+            h.empty = "Not checked, see above".into();
+            h.cursors.clear();
+            h.fit(cx);
+            cx.notify();
+        });
+    }
+
+    /// The spectrum of whatever curves are picked, between cursors A and B when both are set, else over the time in the air.
+    pub(crate) fn spectrum_of_picked(&mut self, cx: &mut Context<Self>) {
+        self.span = match self.chart.read(cx).cursors.as_slice() {
+            &[a, b] => Some((a.min(b), a.max(b))),
+            _ => None,
+        };
+        self.view = Some("Spectrum");
+        self.draw(true, cx);
+        cx.notify();
+    }
+
+    /// Writes the picked curves as a CSV table: between cursors A and B when both are set, else what is in sight.
+    pub(crate) fn save_curves(&mut self, cx: &mut Context<Self>) {
+        let Some(o) = &self.open else { return };
+        let chart = self.chart.read(cx);
+        let (from, to) = match chart.cursors.as_slice() {
+            &[a, b] => (a.min(b), a.max(b)),
+            _ => chart.range(),
+        };
+        let title = o.path.as_ref().and_then(|p| p.file_stem()).map_or_else(|| o.title.clone(), |n| n.to_string_lossy().into_owned());
+        let flight = o.flight.clone();
+        let names: Vec<String> = self.picked.iter().map(|p| p.signal.clone()).collect();
+        self.write_to(format!("{title}.curves.csv"), cx, move |_, _| {
+            Ok(Box::new(move |_: &quarter_kit::work::Signal| {
+                let signals: Vec<(&str, &pilot::log::Series)> = names.iter().filter_map(|n| Some((n.as_str(), flight.log.signals.get(n)?))).collect();
+                Ok(pilot::curves::table(&signals, from, to))
+            }))
+        });
+    }
+
     /// Goes to a moment, and to the curves that show what is meant.
     pub fn go_to(&mut self, t: Option<f64>, signals: &[String], cx: &mut Context<Self>) {
         // A moment is not a place on the axis of the spectrum, so a moment is shown on curves over time.
-        let over_time = |name: &str| t.is_none() || name != "Spectrum";
+        let over_time = |name: &str| !pilot::rateloop::is_view(name) && !pilot::spectrogram::is_view(name) && (t.is_none() || name != "Spectrum");
         let view = self.open.as_ref().and_then(|o| o.flight.views.iter().find(|v| over_time(v.name) && signals.iter().any(|s| v.curves.iter().any(|(n, ..)| n == s))).map(|v| v.name));
-        let was_spectrum = self.view == Some("Spectrum");
+        let was_spectrum = over_frequency(self.view);
         match view {
             Some(v) => self.show_view(v, cx),
             None if !signals.is_empty() => {
@@ -1058,7 +1331,7 @@ impl Pilot {
                 self.draw(was_spectrum, cx);
             }
             None if was_spectrum && t.is_some() => {
-                if let Some(v) = self.open.as_ref().and_then(|o| o.flight.views.iter().find(|v| v.name != "Spectrum").map(|v| v.name)) {
+                if let Some(v) = self.open.as_ref().and_then(|o| o.flight.views.iter().find(|v| !over_frequency(Some(v.name))).map(|v| v.name)) {
                     self.show_view(v, cx);
                 }
             }
@@ -1247,7 +1520,7 @@ impl Pilot {
                         .child(pair("Made by", "Quarter".into()))
                         .children(quarter_kit::settings::company(t))
                         .child(pair("Version", format!("{}, in development", env!("CARGO_PKG_VERSION"))))
-                        .child(pair("Files", "PX4 logs (.ulg), ArduPilot logs (.bin), MAVLink telemetry (.tlog), ROS bags (.mcap, .bag, .db3), altimeter tables (AltOS, Blue Raven, Eggtimer, StratoLogger .pf2), other tables (.csv), OpenRocket rockets (.ork), aircraft (.plane), checklists (.check), STEP, STL, 3MF and OBJ, airfoils (.dat)".into()))
+                        .child(pair("Files", "PX4 logs (.ulg), ArduPilot logs (.bin), Betaflight logs (.bbl, .bfl), MAVLink telemetry (.tlog), ROS bags (.mcap, .bag, .db3), altimeter tables (AltOS, Blue Raven, Eggtimer, StratoLogger .pf2), other tables (.csv), OpenRocket rockets (.ork), aircraft (.plane), checklists (.check), STEP, STL, 3MF and OBJ, airfoils (.dat)".into()))
                         .child(pair("Airfoils", "NeuralFoil by Peter Sharpe (MIT), trained on XFOIL".into()))
                         .child(pair("Built with", quarter_kit::settings::drawn_with()))
                         .into_any_element()
@@ -1294,6 +1567,7 @@ pub fn kind_of(f: &Path) -> (&'static str, String) {
         "plane" => ("plane", "Aircraft design"),
         "check" => ("list-todo", "Checklist"),
         "ulg" => ("chart-line", "PX4 flight log"),
+        "bbl" | "bfl" => ("chart-line", "Betaflight log"),
         "bin" | "log" => ("chart-line", "ArduPilot flight log"),
         "tlog" => ("chart-line", "MAVLink telemetry log"),
         "mcap" | "bag" | "db3" => ("chart-line", "Robot recording"),

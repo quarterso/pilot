@@ -166,7 +166,7 @@ mod tests {
         let f = read(false);
         assert!(f.looks.is_empty(), "{:#?}", f.looks);
         assert!(f.not_checked.is_empty(), "{:#?}", f.not_checked);
-        assert_eq!(f.views.len(), 9, "{:?}", f.views.iter().map(|v| v.name).collect::<Vec<_>>());
+        assert_eq!(f.views.len(), 11, "{:?}", f.views.iter().map(|v| v.name).collect::<Vec<_>>());
     }
 
     #[test]

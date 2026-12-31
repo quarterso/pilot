@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn every_way_out_asks() {
         let files = [include_str!("state.rs"), include_str!("day.rs"), include_str!("plane.rs"), include_str!("rocket.rs"), include_str!("check.rs"), include_str!("book.rs"), include_str!("earlier.rs")].map(|f| f.split("#[cfg(test)]").next().unwrap_or_default()).join("\n");
-        for f in ["pub fn read(", "pub fn open_day(", "pub fn open_book(", "pub fn first_check(", "pub fn first_plane(", "pub fn first_rocket(", "pub fn open_sample(", "pub fn try_test_day(", "pub fn try_morning(", "fn open_dropped(", "fn go_home("] {
+        for f in ["pub fn read(", "pub fn open_day(", "pub fn open_book(", "pub fn first_check(", "pub fn first_plane(", "pub fn first_rocket(", "pub fn open_sample(", "pub fn try_test_day(", "pub fn try_morning(", "pub fn try_loops(", "pub fn try_raw(", "fn open_dropped(", "fn go_home("] {
             assert_eq!(files.matches(f).count(), 1, "{f}");
             let body = files.split(f).nth(1).unwrap_or_else(|| panic!("{f} is not there"));
             // The guard is the first line, or the second after a `let again = ...` that it needs.

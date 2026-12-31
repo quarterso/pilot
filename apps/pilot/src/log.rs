@@ -620,7 +620,7 @@ pub fn read_bytes(bytes: &[u8], time_column: Option<&str>) -> Result<FlightLog, 
         return crate::bag::read(bytes);
     }
     if bytes.starts_with(b"H Product:Blackbox flight data recorder") {
-        return Err(ReadError::new("unsupported", "it is a raw Betaflight log, which Pilot does not read. Make a table of it with the program blackbox_decode, then open that .csv file"));
+        return crate::bbl::read(bytes);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| ReadError::new("bad_format", not_text(bytes, time_column)))?;
     // ArduPilot's log as text has the same messages as lines. It is not read, and it is no broken table.

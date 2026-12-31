@@ -1,6 +1,7 @@
 //! How Pilot's window looks: the flight in a line of facts, its modes and curves, and beside them what to look at.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Div, FontWeight, Render, Role, SharedString, Stateful, Window, canvas, div, fill, font, point, prelude::*, px, relative, size, uniform_list};
 use pilot::examples;
@@ -224,7 +225,7 @@ impl Pilot {
         let t = &self.theme;
         quarter_kit::dock::region(t).flex().flex_col().flex_none().w(px(246.)).min_h_0()
             .child(div().px_4().pt_4().pb_2().text_size(px(quarter_kit::scale::HEAD)).font_weight(FontWeight::SEMIBOLD).child("Views"))
-            .child(div().flex().flex_col().flex_none().px_1p5().children(f.views.iter().map(|v| {
+            .child(div().id("views").flex().flex_col().flex_none().max_h(px(300.)).overflow_y_scroll().follows_focus().px_1p5().children(f.views.iter().map(|v| {
                 let (on, name) = (self.view == Some(v.name), v.name);
                 quarter_kit::reach(t, div().id(name)).role(Role::Button).aria_label(name).aria_selected(on).flex().items_center().gap_2().h(px(32.)).px_3().rounded_full().cursor_pointer().when(on, |d| d.bg(crate::fill(t)).font_weight(FontWeight::MEDIUM)).when(!on, |d| d.hover(|h| h.bg(c(t.surface_hover))))
                     .child(icon("chart-line", 14., c(if on { t.ink } else { t.ink_3 })))
@@ -233,6 +234,7 @@ impl Pilot {
             })))
             .child(div().px_3().pt_3().pb_1p5().child(small_title(t, format!("All signals ({})", f.log.signals.len()))))
             .child(div().mx_3().mb_2().h(px(32.)).px_3().flex().flex_none().items_center().gap_1p5().rounded_full().bg(crate::fill(t)).child(icon("search", 13., c(t.ink_3))).child(self.find.clone()))
+            .child(div().mx_3().mb_2().h(px(32.)).px_3().flex().flex_none().items_center().gap_1p5().rounded_full().bg(crate::fill(&t)).child(icon("plus", 13., c(t.ink_3))).child(self.formula.clone()))
             .child(
                 div().relative().flex().flex_1().min_h_0().px_1p5().pb_1()
                     .child(uniform_list("signals", self.rows.len(), cx.processor(|s, range: Range<usize>, _, cx| range.filter_map(|i| Some(s.row(i, s.rows.get(i)?, cx))).collect())).track_scroll(&self.scroll).flex_1().min_h_0())
@@ -514,11 +516,122 @@ impl Pilot {
     }
 
     /// The names of the curves, in their colours.
-    fn legend(&self) -> Div {
+    fn legend(&self, cx: &Context<Self>) -> Div {
         let t = &self.theme;
         div().flex().flex_none().flex_wrap().items_center().gap_x_4().gap_y_1().px_4().pt_2()
             .children(self.picked.iter().enumerate().map(|(i, p)| div().flex().items_center().gap_1p5().text_size(px(quarter_kit::scale::LABEL)).child(div().w(px(14.)).h(px(3.)).rounded_full().bg(c(INKS[i % INKS.len()]))).child(p.name.clone())))
             .when_some(self.dashed_words(), |d, w| d.child(div().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_3)).child(w)))
+            .children(self.numbers_between(cx))
+            .children((!self.picked.is_empty() && self.chart.read(cx).axis.as_ref() == "time").then(|| button(t, "save-curves", "Save curves as CSV…", Some("save"), Kind::Quiet, cx.listener(|s, _, _, cx| s.save_curves(cx)))))
+            .children((self.picked.len() == 2 && self.chart.read(cx).axis.as_ref() == "time").then(|| button(t, "plot-xy", "Plot one against the other", Some("chart-line"), Kind::Quiet, cx.listener(|s, _, _, cx| s.plot_xy(cx)))))
+            .children((!self.picked.is_empty() && self.chart.read(cx).axis.as_ref() == "time").then(|| button(t, "spectrum-of", "Spectrum of these curves", Some("chart-line"), Kind::Quiet, cx.listener(|s, _, _, cx| s.spectrum_of_picked(cx)))))
+    }
+
+    /// Between the cursors A and B: the numbers of each curve, a line each. Without two cursors, how to get them.
+    fn numbers_between(&self, cx: &Context<Self>) -> Vec<Div> {
+        let t = &self.theme;
+        let line = |s: String| div().w_full().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_2)).child(s);
+        let chart = self.chart.read(cx);
+        let Some(o) = self.open.as_ref().filter(|_| chart.axis.as_ref() == "time" && !self.picked.is_empty()) else { return vec![] };
+        let &[a, b] = chart.cursors.as_slice() else { return vec![line("Click for cursor A, then Shift-click for cursor B, to read the numbers between them.".into())] };
+        let (from, to) = (a.min(b), a.max(b));
+        std::iter::once(line(format!("From A to B, {:.2} s:", to - from)))
+            .chain(self.picked.iter().filter_map(|p| {
+                let n = pilot::curves::numbers(o.flight.log.signals.get(&p.signal)?, from, to)?;
+                Some(line(format!("{}: min {}, max {}, mean {}, RMS {}, {} samples", p.name, short(n.min), short(n.max), short(n.mean), short(n.rms), n.samples)))
+            }))
+            .collect()
+    }
+
+    /// One signal to the right against a different one upwards. With one unit, both have the same scale, so that a track keeps
+    /// its shape.
+    fn xy_panel(&self) -> Div {
+        let t = &self.theme;
+        let note = |s: String| div().flex_none().px_4().pt_2().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_2)).line_height(relative(1.4)).child(s);
+        let flights: Vec<(gpui::Hsla, Rc<Vec<(f64, f64)>>)> = self.xy.iter().enumerate().map(|(i, (_, p))| (c(INKS[i % INKS.len()]), p.clone())).collect();
+        let ends = flights.iter().flat_map(|f| f.1.iter()).fold(None, |m: Option<(f64, f64, f64, f64)>, &(x, y)| {
+            Some(m.map_or((x, x, y, y), |m| (m.0.min(x), m.1.max(x), m.2.min(y), m.3.max(y))))
+        });
+        let (x_name, y_name) = &self.xy_names;
+        let Some((left, right, low, high)) = ends else { return div().flex().flex_col().flex_1().child(note("Not checked: the two signals have no samples at the same times".into())) };
+        let same_scale = self.picked.first().map(|p| p.unit) == self.picked.get(1).map(|p| p.unit) && self.picked.first().is_some_and(|p| !p.unit.is_empty());
+        let words = format!("To the right: {x_name}, {} to {}. Upwards: {y_name}, {} to {}.", short(left), short(right), short(low), short(high));
+        let plot = canvas(|_, _, _| (), move |r, (), w, _| {
+            let (wide, tall) = (f64::from(f32::from(r.size.width)) - 12., f64::from(f32::from(r.size.height)) - 12.);
+            let (mut across, mut up) = (wide / (right - left).max(1e-9), tall / (high - low).max(1e-9));
+            if same_scale {
+                (across, up) = (across.min(up), across.min(up));
+            }
+            for (ink, points) in &flights {
+                for (x, y) in points.iter() {
+                    let at = point(r.left() + px(6. + ((x - left) * across) as f32), r.bottom() - px(6. + ((y - low) * up) as f32));
+                    w.paint_quad(fill(gpui::Bounds::new(at, size(px(2.), px(2.))), *ink));
+                }
+            }
+        })
+        .w_full()
+        .flex_1()
+        .min_h_0();
+        div().flex().flex_col().flex_1().min_h_0().pb_2().child(note(words)).child(plot)
+    }
+
+    /// The noise maps: frequency up, time or throttle to the right, brighter is louder.
+    fn noise_panel(&self) -> Div {
+        let t = &self.theme;
+        let note = |s: String| div().flex_none().px_4().pt_2().text_size(px(quarter_kit::scale::LABEL)).text_color(c(t.ink_2)).line_height(relative(1.4)).child(s);
+        let picture = |noise: Rc<pilot::spectrogram::Noise>, throttle: bool| {
+            canvas(|_, _, _| (), move |r, (), w, _| {
+                let Some(map) = (if throttle { noise.by_throttle.as_ref() } else { Some(&noise.by_time) }) else { return };
+                let rows = pilot::spectrogram::ROWS;
+                let (wide, high) = (f32::from(r.size.width) / map.cols as f32, f32::from(r.size.height) / rows as f32);
+                for (i, v) in map.db.iter().enumerate().filter(|(_, v)| v.is_finite()) {
+                    let level = ((v - noise.low_db) / (noise.high_db - noise.low_db)).clamp(0., 1.);
+                    let at = point(r.left() + px((i / rows) as f32 * wide), r.bottom() - px((i % rows + 1) as f32 * high));
+                    w.paint_quad(fill(gpui::Bounds::new(at, size(px(wide + 0.5), px(high + 0.5))), quarter_kit::palette::heat(level)));
+                }
+            })
+            .w_full()
+            .flex_1()
+            .min_h_0()
+        };
+        let old = self.fresh.log.why.is_some();
+        let flights = self.noise.iter().filter(|_| !old).map(|(title, found)| {
+            let column = div().flex().flex_col().flex_1().min_w_0().min_h_0();
+            match found {
+                Err(why) => column.child(note(format!("{title}: Not checked: {why}"))),
+                Ok(n) => {
+                    let time = format!("{title}, {}: {} to {}, 0 Hz at the bottom to {:.0} Hz at the top", n.signal, clock(n.by_time.from), clock(n.by_time.to), n.top_hz);
+                    let column = column.child(note(time)).child(note(n.notch.clone())).child(picture(n.clone(), false));
+                    match n.by_throttle {
+                        Some(_) => column.child(note("Over throttle, 0 % at the left to 100 % at the right".into())).child(picture(n.clone(), true)),
+                        None => column.child(note("Over throttle: Not checked: the log has no throttle".into())),
+                    }
+                }
+            }
+        });
+        let scale = self.noise.iter().find_map(|(_, n)| n.as_ref().ok()).map(|n| format!("Dark blue is {:.0} dB or less, red is {:.0} dB. A line that rises with the throttle is from the motors.", n.low_db, n.high_db));
+        div().flex().flex_col().flex_1().min_h_0().pb_2()
+            .child(div().flex().flex_1().min_h_0().gap_2().px_2().children(flights))
+            .children(scale.map(note))
+    }
+
+    /// The numbers of the rate loop above its curves, for this flight and the one it is compared with.
+    fn response_card(&self) -> Div {
+        let t = &self.theme;
+        let note = |s: String| div().text_size(px(quarter_kit::scale::NOTE)).text_color(c(t.ink_3)).line_height(relative(1.4)).child(s);
+        // Numbers of a file that is not there any more say nothing.
+        let old = self.fresh.log.why.is_some();
+        let step = self.view.is_some_and(pilot::rateloop::is_step);
+        let flights = self.response.iter().enumerate().filter(|_| !old).map(|(i, (title, lines))| {
+            div().flex().flex_col().flex_1().min_w_0().gap_0p5()
+                .child(div().flex().items_center().gap_1p5().child(div().flex_none().w(px(14.)).h(px(3.)).rounded_full().bg(c(INKS[i % INKS.len()])))
+                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(if i == 0 { title.clone() } else { format!("{title} (dashed)") })))
+                .children(lines.iter().cloned().map(|l| div().text_size(px(quarter_kit::scale::LABEL)).line_height(relative(1.4)).child(l)))
+        });
+        div().flex().flex_none().flex_col().gap_2().mx(px(quarter_kit::scale::S3)).mt(px(quarter_kit::scale::S2)).p(px(quarter_kit::scale::S4)).rounded(px(quarter_kit::tokens::tokens().radius_card)).bg(crate::fill(t))
+            .child(div().flex().items_start().gap(px(quarter_kit::scale::S5)).children(flights))
+            .child(note(if step { "The response to a step of 1 in the setpoint, estimated from all of the flight in the span." } else { "Top to bottom: gain, phase, coherence." }.into()))
+            .children((!step).then(|| note(pilot::rateloop::METHOD.into())))
     }
 
     /// The one rail at the left of every screen of Pilot, as in every app: Start, Examples, what Pilot makes, what is open,
@@ -558,7 +671,9 @@ impl Pilot {
             .when(self.slow, |d| d.child(div().p_4().child(busy(t, "pilot", self.ticket, cx))));
         let flights = card(t, "test-day", examples::DAY.0, examples::DAY.1, "folder-open").on_click(cx.listener(|s, _, _, cx| s.try_test_day(crate::state::examples_place(), cx)));
         let morning = card(t, "morning", examples::MORNING.0, examples::MORNING.1, "folder-open").on_click(cx.listener(|s, _, _, cx| s.try_morning(crate::state::examples_place(), cx)));
-        let flights = [flights, morning].into_iter().chain(self.samples().iter().map(|x| card(t, x.id, x.title, x.about, if x.wrong { "alert" } else { "chart-line" }).on_click(cx.listener(move |s, _, _, cx| s.open_sample(x, cx))))).collect();
+        let loops = card(t, "rate-loops", examples::LOOPS.0, examples::LOOPS.1, "chart-line").on_click(cx.listener(|s, _, _, cx| s.try_loops(crate::state::examples_place(), cx)));
+        let raw = card(t, "raw-log", examples::RAW.0, examples::RAW.1, "chart-line").on_click(cx.listener(|s, _, _, cx| s.try_raw(crate::state::examples_place(), cx)));
+        let flights = [flights, morning, loops, raw].into_iter().chain(self.samples().iter().map(|x| card(t, x.id, x.title, x.about, if x.wrong { "alert" } else { "chart-line" }).on_click(cx.listener(move |s, _, _, cx| s.open_sample(x, cx))))).collect();
         let design = vec![
             card(t, "first-plane", examples::PLANE.0, examples::PLANE.1, "plane").on_click(cx.listener(|s, _, _, cx| s.first_plane(cx))),
             card(t, "first-rocket", examples::ROCKET.0, examples::ROCKET.1, "rocket").on_click(cx.listener(|s, _, _, cx| s.first_rocket(cx))),
@@ -620,7 +735,15 @@ impl Render for Pilot {
                 let f = &*o.flight;
                 quarter_kit::dock::page(&t).gap(px(quarter_kit::scale::GAP)).flex_1().min_h_0()
                     .child(self.left(f, cx))
-                    .child(quarter_kit::dock::region(&t).flex().flex_col().flex_1().min_w_0().min_h_0().children(self.old_lines()).child(self.facts(f)).child(self.legend()).when(!f.modes.is_empty() || !self.notes.is_empty(), |d| d.child(self.modes(f, cx))).child(div().flex_1().min_h_0().px_1().pb_1().child(self.chart.clone())))
+                    .child(quarter_kit::dock::region(&t).flex().flex_col().flex_1().min_w_0().min_h_0().children(self.old_lines()).map(|d| {
+                        let curves = div().flex_1().min_h_0().px_1().pb_1().child(self.chart.clone());
+                        match self.view {
+                            Some(crate::state::XY) => d.child(self.xy_panel()),
+                            Some(v) if pilot::spectrogram::is_view(v) => d.child(self.noise_panel()),
+                            Some(v) if pilot::rateloop::is_view(v) => d.child(self.response_card()).child(curves),
+                            _ => d.child(self.facts(f)).child(self.legend(cx)).when(!f.modes.is_empty() || !self.notes.is_empty(), |d| d.child(self.modes(f, cx))).child(curves),
+                        }
+                    }))
                     .child(self.right(f, cx))
                     .into_any_element()
             }

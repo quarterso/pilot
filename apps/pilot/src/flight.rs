@@ -867,6 +867,17 @@ impl Flight {
         if self.log.stack == "ROS" {
             self.robot_views(&mut out);
         }
+        crate::plots::add(&self.log, &mut out);
+        // Maps of the gyro noise: the window draws them in place of curves.
+        for (name, signal) in crate::spectrogram::axes(&self.log) {
+            out.push(View { name, curves: vec![(signal, "gyro".into(), "")] });
+        }
+        // The frequency response of each rate loop: the window draws these over frequency.
+        for p in crate::rateloop::pairs(&self.log) {
+            for name in [p.view, p.step] {
+                out.push(View { name, curves: vec![(p.setpoint.into(), "setpoint".into(), ""), (p.rate.into(), "rate".into(), "")] });
+            }
+        }
         out
     }
 

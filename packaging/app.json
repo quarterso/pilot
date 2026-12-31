@@ -1,0 +1,32 @@
+{
+  "name": "Pilot",
+  "about": "for flight: see what happened in a log, and design a rocket",
+  "bundle_id": "quarter.pilot",
+  "window_id": "quarter.pilot",
+  "packages": [
+    "pilot-ui",
+    "pilot"
+  ],
+  "versions": [
+    "apps/pilot-ui",
+    "apps/pilot"
+  ],
+  "window": "pilot-app",
+  "beside": {
+    "cli/pilot": "pilot"
+  },
+  "try": [
+    "cli/pilot",
+    "apps/pilot"
+  ],
+  "ico": "apps/pilot-ui/assets/pilot.ico",
+  "data_licences": {
+    "NeuralFoil 0.3.3 (airfoil network)": "apps/pilot/data/neuralfoil/LICENSE"
+  },
+  "nsis": {
+    "TOOL": "pilot",
+    "OPENS": "ulg",
+    "OPENS2": "ork",
+    "OPENS3": "plane"
+  }
+}

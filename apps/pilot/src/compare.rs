@@ -276,7 +276,7 @@ pub fn lined_up(a: FlightLog, b: FlightLog) -> (FlightLog, FlightLog, Clock, Vec
         return (a, b, Clock::AsWritten, vec![]);
     }
     let (mut a, mut b) = (Flight::new(a), Flight::new(b));
-    let main = b.views.iter().flat_map(|v| v.curves.iter().map(|c| (c.0.clone(), if c.1.eq_ignore_ascii_case(v.name) { v.name.to_string() } else { format!("{}, {}", v.name, c.1) }))).collect();
+    let main = b.views.iter().filter(|v| !crate::rateloop::is_view(v.name) && !crate::plots::is_extra(v.name) && !crate::spectrogram::is_view(v.name)).flat_map(|v| v.curves.iter().map(|c| (c.0.clone(), if c.1.eq_ignore_ascii_case(v.name) { v.name.to_string() } else { format!("{}, {}", v.name, c.1) }))).collect();
     let (Some(x), Some(y)) = (a.air.first().map(|s| s.from), b.air.first().map(|s| s.from)) else { return (a.log, b.log, Clock::LogStart, main) };
     // Airborne at the first sample is no takeoff: that flight is 0 s old in the log and any age in the air.
     if !a.seen().0 || !b.seen().0 {

@@ -13,6 +13,36 @@ pub const MORNING: Tile = ("Morning of a new flying day", "One flight, and no li
 pub const PLANE: Tile = ("Small survey plane", "2 m wingspan, 2.5 kg. CG, stall speed, range and stability.");
 pub const ROCKET: Tile = ("Small rocket", "Made for a D12 motor, room for a flight computer. No motor file is included, so its flight is not calculated.");
 
+pub const LOOPS: Tile = ("Rate loops, two tunes", "Bode plots, bandwidth and margins of the roll, pitch and yaw rate loops, the second tune beside the first. Example data, not real flights.");
+
+/// The two logs of [`LOOPS`], the softer tune first. One that is there is opened again and not written over.
+pub fn loops(place: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let folder = place.join("pilot-rate-loops");
+    let failed = |e: std::io::Error| format!("Could not write the example to {}: {e}", folder.display());
+    std::fs::create_dir_all(&folder).map_err(failed)?;
+    let write = |name: &str, gains: [f64; 3]| {
+        let file = folder.join(name);
+        if !file.is_file() {
+            std::fs::write(&file, crate::rateloop::example(gains)).map_err(failed)?;
+        }
+        Ok::<_, String>(file)
+    };
+    Ok((write("tune-1.ulg", [30., 26., 12.])?, write("tune-2.ulg", [45., 39., 18.])?))
+}
+
+pub const RAW: Tile = ("Raw Betaflight log", "A .bbl file of a made-up quad: rates, filter delay, gyro noise and PID settings, with no other program. Example data, not real flights.");
+
+/// The log of [`RAW`]. One that is there is opened again.
+pub fn raw_log(place: &Path) -> Result<PathBuf, String> {
+    let file = place.join("pilot-betaflight").join("example.bbl");
+    let failed = |e: std::io::Error| format!("Could not write the example to {}: {e}", file.display());
+    if !file.is_file() {
+        std::fs::create_dir_all(place.join("pilot-betaflight")).map_err(failed)?;
+        std::fs::write(&file, crate::bbl::example()).map_err(failed)?;
+    }
+    Ok(file)
+}
+
 /// The limits of the test day, one for each kind of thing that goes wrong.
 pub const LIMITS: &str = "# Test day with three logs (example data, not real flights)
 from takeoff to landing

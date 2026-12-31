@@ -63,6 +63,17 @@ fn read(sp: &Spectrum, low: f64, high: f64) -> Result<Notch, String> {
     Ok(Notch { center: (left + right) / 2., width: right - left, amplitude: peak, others })
 }
 
+/// The notch for the strongest vibration above 30 Hz of a signal between two times, in words for the window.
+pub fn suggest(s: &crate::log::Series, from: f64, to: f64) -> Result<String, String> {
+    let sp = spectrum(s, from, to)?;
+    let n = read(&sp, 30., 0.49 * sp.rate)?;
+    Ok(if n.width < 2. * (sp.freq[1] - sp.freq[0]) {
+        format!("Notch filter: center {:.0} Hz. Width: Not checked, the peak is as narrow as the analysis can show", n.center)
+    } else {
+        format!("Notch filter for the strongest vibration above 30 Hz: center {:.0} Hz, width {:.0} Hz, Q {:.1}", n.center, n.width, n.center / n.width)
+    })
+}
+
 pub fn run(args: &[String]) -> Result<i32, String> {
     let a = Args::parse(args, &["--signal", "--low", "--high", "--loop", "--from", "--to", "--time"], &["--json"])?;
     let file = a.file("notch needs a log")?.to_string();
