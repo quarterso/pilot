@@ -67,6 +67,18 @@ pub struct Rocket {
     pub mount: Option<(f64, f64, f64)>,
     /// What this reader left out, in words.
     pub left_out: Vec<String>,
+    pub shoulders: Vec<Shoulder>,
+}
+
+/// A shoulder of a nose or a transition, and the tube that it goes into.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shoulder {
+    /// The name of the part that has it.
+    pub of: String,
+    pub radius: f64,
+    pub tube: String,
+    /// The radius of the tube inside.
+    pub bore: f64,
 }
 
 /// What makes the flight that is worked out here another one than that of the rocket.

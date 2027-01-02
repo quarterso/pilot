@@ -244,6 +244,10 @@ pub fn check(r: &Rocket, m: &Motor, l: &Launch, f: &Trip) -> Vec<Check> {
             say(Grade::Look, format!("Step in the body behind {}", pair[0].name), &format!("It is {:.1} mm wide there, and {} is {:.1} mm wide. Make the two diameters the same, or use a transition.", a * 2e3, pair[1].name, b * 2e3));
         }
     }
+    // Up to 0.05 mm is how a size was rounded.
+    for s in r.shoulders.iter().filter(|s| s.radius - s.bore > 2.5e-5) {
+        say(Grade::Look, format!("Shoulder of {} is too wide", s.of), &format!("It is {:.2} mm wide, and {} is {:.2} mm wide inside. Use a wider tube or a thinner wall, or make the shoulder narrower in OpenRocket.", s.radius * 2e3, s.tube, s.bore * 2e3));
+    }
     // The lower of the two: the burn can also move the center of gravity back.
     let when = |s: &(f64, f64)| if s.1 < s.0 { " after burnout" } else { "" };
     let bare = if flies { "" } else { " This is without a motor. A motor at the back moves the CG back, so the real margin is smaller." };
@@ -322,7 +326,7 @@ mod tests {
         if chute > 0. {
             parts.push(part("Chute", "parachute", 0.13, 0.04, 0.005, Form::Chute { diameter: chute, cd: 0.8, at: Deploy::Ejection }));
         }
-        Rocket { name: "Dart".into(), parts, mount: Some((0.325, 0.4, 0.018)), left_out: vec![] }
+        Rocket { name: "Dart".into(), parts, mount: Some((0.325, 0.4, 0.018)), left_out: vec![], shoulders: vec![] }
     }
 
     fn motor() -> Motor {

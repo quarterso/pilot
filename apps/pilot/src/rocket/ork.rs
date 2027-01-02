@@ -8,7 +8,7 @@ use xmltree::{Element, XMLNode};
 
 use super::fly::{Launch, Trip};
 use super::motor::Motor;
-use super::shape::{Deploy, Edge, Form, Nose, Part, Rocket, shell};
+use super::shape::{Deploy, Edge, Form, Nose, Part, Rocket, Shoulder, shell};
 
 mod build;
 pub use build::{BLANK, KINDS};
@@ -22,6 +22,22 @@ pub struct File {
     dropped: bool,
     /// The id of the configuration that was asked for. None flies the default of the file.
     picked: Option<String>,
+    /// The shoulders beside a diameter that was changed here. It goes with the file through undo, and is not written.
+    fits: Vec<Fit>,
+}
+
+/// How a shoulder fitted before the first change of the diameter beside it. A number is typed sign by sign: a nose that is
+/// 1 mm wide on the way to 100 mm has no room for a shoulder, and the gap cannot be read from it any more.
+#[derive(Debug, Clone)]
+struct Fit {
+    node: Vec<usize>,
+    /// The name of its radius in the file.
+    side: &'static str,
+    /// The two radii as they were written here. Others in the file mean that somebody else changed them.
+    radius: f64,
+    shoulder: f64,
+    /// How much narrower the shoulder is. None for one that did not fit, or that is not there: it stays as it is.
+    gap: Option<f64>,
 }
 
 /// A way that the rocket is flown: its motor and the delay.
@@ -151,7 +167,7 @@ pub fn open(bytes: &[u8]) -> Result<File, String> {
     if root.name != "openrocket" || root.get_child("rocket").is_none() {
         return Err("it is not an OpenRocket file".into());
     }
-    let file = File { root, kept, dropped: false, picked: None };
+    let file = File { root, kept, dropped: false, picked: None, fits: vec![] };
     let parts = file.rocket().parts.len();
     if parts > MOST_PARTS {
         return Err(format!("it has {parts} parts, and Pilot reads at most {MOST_PARTS}"));
@@ -166,6 +182,65 @@ fn say(e: &Element, name: &str) -> Option<String> {
 /// A number, also behind "auto", where OpenRocket writes what it worked out.
 fn num(e: &Element, name: &str) -> Option<f64> {
     say(e, name)?.split_whitespace().last()?.parse().ok().filter(|v: &f64| v.is_finite())
+}
+
+/// Without rounding noise in the file: a tenth of a micrometre.
+fn tidy(v: f64) -> f64 {
+    (v * 1e7).round() / 1e7
+}
+
+/// The wall of a part. One that is filled is thicker than any part is wide.
+fn wall(e: &Element) -> f64 {
+    num(e, "thickness").unwrap_or_else(|| if say(e, "thickness").as_deref() == Some("filled") { 1. } else { 0. })
+}
+
+/// The children with one of these names, and their places in the list.
+fn named<'a>(e: &'a Element, names: &'a [&'a str]) -> impl Iterator<Item = (usize, &'a Element)> + 'a {
+    e.children.iter().enumerate().filter_map(|(i, c)| c.as_element().map(|c| (i, c))).filter(move |(_, c)| names.contains(&c.name.as_str()))
+}
+
+/// The names of the radius at the front and at the back of a nose, a tube or a transition. A nose has one, where it is wide:
+/// that is the front of one that is turned around at the tail.
+fn edges(e: &Element) -> (Option<&'static str>, Option<&'static str>) {
+    match e.name.as_str() {
+        "bodytube" => (Some("radius"), Some("radius")),
+        "transition" => (Some("foreradius"), Some("aftradius")),
+        _ if say(e, "isflipped").as_deref() == Some("true") => (Some("aftradius"), None),
+        _ => (None, Some("aftradius")),
+    }
+}
+
+/// The names of the radius and the length of the shoulder that is beside a radius.
+fn shoulder_at(field: &str) -> Option<(&'static str, &'static str)> {
+    match field {
+        "aftradius" => Some(("aftshoulderradius", "aftshoulderlength")),
+        "foreradius" => Some(("foreshoulderradius", "foreshoulderlength")),
+        _ => None,
+    }
+}
+
+/// Whether OpenRocket works this size out from a part beside it, and wrote what came out behind the "auto". An "auto" alone, as
+/// older versions write it, stays alone: they cannot read a number there.
+fn automatic(e: &Element, name: &str) -> bool {
+    say(e, name).is_some_and(|v| v.starts_with("auto")) && num(e, name).is_some()
+}
+
+/// The radius that a part of the row gives to an automatic one behind it (`back`) or before it. An automatic tube hands on what
+/// it gets from its other side; an automatic end of a nose or a transition has nothing to give.
+fn gives(row: &[(Vec<usize>, &Element)], mut i: usize, back: bool) -> Option<f64> {
+    loop {
+        let (_, e) = row.get(i)?;
+        let (front, rear) = edges(e);
+        let edge = if back { rear } else { front };
+        let field = edge?;
+        if !say(e, field)?.starts_with("auto") {
+            return num(e, field);
+        }
+        if e.name != "bodytube" {
+            return None;
+        }
+        i = if back { i.checked_sub(1)? } else { i + 1 };
+    }
 }
 
 fn density(e: &Element, name: &str) -> f64 {
@@ -235,7 +310,7 @@ impl Walk {
         let name = say(e, "name").unwrap_or_else(|| e.name.clone());
         let length = num(e, "length").or_else(|| num(e, "packedlength")).unwrap_or(0.);
         let d = density(e, "material");
-        let thick = num(e, "thickness").unwrap_or_else(|| if say(e, "thickness").as_deref() == Some("filled") { 1. } else { 0. });
+        let thick = wall(e);
         let many = num(e, "instancecount").unwrap_or(1.).max(1.);
         let rough = rough(e);
         let from = self.parts.len();
@@ -513,7 +588,40 @@ impl File {
         if (1..3).contains(&fins) {
             w.left(super::shape::FEW_FINS);
         }
-        Rocket { name: say(r, "name").unwrap_or_else(|| "Rocket".into()), parts: w.parts, mount, left_out: w.left_out }
+        Rocket { name: say(r, "name").unwrap_or_else(|| "Rocket".into()), parts: w.parts, mount, left_out: w.left_out, shoulders: self.shoulders() }
+    }
+
+    /// The noses, tubes and transitions of the stages, from the front to the back.
+    fn row(&self) -> Vec<(Vec<usize>, &Element)> {
+        let mut out = vec![];
+        let Some(r) = self.root.get_child("rocket") else { return out };
+        for (a, list) in named(r, &["subcomponents"]).take(1) {
+            for (b, stage) in named(list, &["stage"]) {
+                for (c, subs) in named(stage, &["subcomponents"]).take(1) {
+                    out.extend(named(subs, &["nosecone", "transition", "bodytube"]).map(|(d, e)| (vec![a, b, c, d], e)));
+                }
+            }
+        }
+        out
+    }
+
+    /// The shoulders that go into a tube beside them, each with that tube.
+    fn shoulders(&self) -> Vec<Shoulder> {
+        let row = self.row();
+        let name = |e: &Element| say(e, "name").unwrap_or_else(|| e.name.clone());
+        let mut out = vec![];
+        for (i, (_, e)) in row.iter().enumerate() {
+            let (front, back) = edges(e);
+            for (edge, beside) in [(front, i.checked_sub(1)), (back, Some(i + 1))] {
+                let Some((side, long)) = edge.and_then(shoulder_at) else { continue };
+                let Some((_, tube)) = beside.and_then(|i| row.get(i)).filter(|t| t.1.name == "bodytube") else { continue };
+                let (Some(radius), Some(outer)) = (num(e, side), num(tube, "radius")) else { continue };
+                if num(e, long).is_some_and(|l| l > 0.) {
+                    out.push(Shoulder { of: name(e), radius, tube: name(tube), bore: (outer - wall(tube)).max(0.) });
+                }
+            }
+        }
+        out
     }
 
     fn motors(e: &Element, out: &mut Vec<Choice>) {
@@ -750,19 +858,64 @@ impl File {
         Some(e)
     }
 
-    /// Changes one value of a part, such as "length" or "overridemass". All else stays as it is.
-    pub fn set(&mut self, node: &[usize], field: &str, value: &str) -> bool {
-        let Some(e) = self.at(node) else { return false };
-        // A shoulder that fitted into the tube behind keeps fitting when the nose gets wider or narrower.
-        if field == "aftradius" {
-            if let (Some(was), Some(shoulder), Ok(now)) = (num(e, "aftradius"), num(e, "aftshoulderradius"), value.parse::<f64>()) {
-                if (0. ..=0.002).contains(&(was - shoulder)) {
-                    if let Some(s) = e.get_mut_child("aftshoulderradius") {
-                        s.children = vec![XMLNode::Text(format!("{}", ((now - (was - shoulder)).max(0.) * 1e7).round() / 1e7))];
-                    }
+    /// The automatic radii in the row whose number is not the one of the part beside them: where, the name, and the radius. A tube
+    /// takes it from the part before it, or else from the one behind it (BodyTube.java of OpenRocket, opened 2027-01-01). The rings
+    /// inside a tube have an "auto" alone, and are read as wide as it is inside.
+    fn stale(&self) -> Vec<(Vec<usize>, &'static str, f64)> {
+        let row = self.row();
+        let mut out = vec![];
+        for (i, (node, e)) in row.iter().enumerate() {
+            let (front, back) = edges(e);
+            let tube = e.name == "bodytube";
+            for (field, last) in [(front, false), (back, true)] {
+                // A tube has one radius for both ends.
+                let Some(field) = field.filter(|f| automatic(e, f) && !(tube && last)) else { continue };
+                let ahead = if last { None } else { i.checked_sub(1).and_then(|i| gives(&row, i, true)) };
+                let now = if tube || last { ahead.or_else(|| gives(&row, i + 1, false)) } else { ahead };
+                if let Some(now) = now.filter(|now| num(e, field).is_some_and(|v| (v - now).abs() > 1e-9)) {
+                    out.push((node.clone(), field, now));
                 }
             }
         }
+        out
+    }
+
+    /// Writes the radius of the part beside it behind each "auto". To be called when a radius or the row has changed.
+    fn refresh(&mut self) {
+        for (node, field, now) in self.stale() {
+            self.follow(&node, field, now);
+            if let Some(r) = self.at(&node).and_then(|e| e.get_mut_child(field)) {
+                r.children = vec![XMLNode::Text(format!("auto {now}"))];
+            }
+        }
+    }
+
+    /// A shoulder that fitted into the tube beside it keeps fitting when the part gets wider or narrower there. To be called
+    /// before the new radius is written.
+    fn follow(&mut self, node: &[usize], field: &str, now: f64) {
+        let Some((side, _)) = shoulder_at(field) else { return };
+        let Some((was, shoulder)) = self.at(node).and_then(|e| Some((num(e, field)?, num(e, side)?))) else { return };
+        let before = self.fits.iter().position(|f| f.node == node && f.side == side).map(|i| self.fits.swap_remove(i));
+        let gap = match before {
+            Some(f) if f.radius == was && f.shoulder == shoulder => f.gap,
+            _ => Some(was - shoulder).filter(|g| shoulder > 0. && (0. ..=0.002).contains(g)),
+        };
+        let fitted = gap.map_or(shoulder, |g| tidy((now - g).max(0.)));
+        if gap.is_some() {
+            if let Some(s) = self.at(node).and_then(|e| e.get_mut_child(side)) {
+                s.children = vec![XMLNode::Text(format!("{fitted}"))];
+            }
+        }
+        self.fits.push(Fit { node: node.to_vec(), side, radius: now, shoulder: fitted, gap });
+    }
+
+    /// Changes one value of a part, such as "length" or "overridemass". All else stays as it is, but for the shoulder beside a
+    /// radius and the parts that the file gives an automatic radius.
+    pub fn set(&mut self, node: &[usize], field: &str, value: &str) -> bool {
+        if let Some(now) = value.parse::<f64>().ok().filter(|v| v.is_finite()) {
+            self.follow(node, field, now);
+        }
+        let Some(e) = self.at(node) else { return false };
         let text = vec![XMLNode::Text(value.into())];
         match e.get_mut_child(field) {
             Some(c) => c.children = text,
@@ -773,6 +926,9 @@ impl File {
                 let i = e.children.iter().position(|c| c.as_element().is_some_and(|c| c.name == "subcomponents")).unwrap_or(e.children.len());
                 e.children.insert(i, XMLNode::Element(c));
             }
+        }
+        if matches!(field, "radius" | "foreradius" | "aftradius") {
+            self.refresh();
         }
         // The rocket is another one now: OpenRocket's results would be held against it.
         self.drop_results();

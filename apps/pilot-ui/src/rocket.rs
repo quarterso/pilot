@@ -938,6 +938,35 @@ mod tests {
         })
     }
 
+    /// The shoulder of a nose is not shown, so nobody sees it go wrong: its gap is the one of the nose before the typing, also when
+    /// the typing goes on after an undo in the middle of it.
+    #[gpui::test]
+    fn a_diameter_typed_key_by_key_keeps_the_shoulder_in_its_tube(cx: &mut TestAppContext) {
+        let (s, cx) = opened("shoulder", ork::FIRST, cx);
+        let nose = pick_nose(&s, cx);
+        let now = |s: &Entity<Pilot>, cx: &mut VisualTestContext| s.read_with(cx, |s, _| {
+            let d = s.rocket.as_ref().unwrap();
+            (d.file.get(&nose, "aftradius").unwrap(), d.file.get(&nose, "aftshoulderradius").unwrap(), d.dirty)
+        });
+        let first = now(&s, cx);
+        let of = |radius: &str, shoulder: &str| (radius.to_string(), shoulder.to_string(), true);
+        for text in ["1", "10", "100"] {
+            s.update(cx, |s, cx| s.typed("aftradius", text, cx));
+        }
+        assert_eq!(now(&s, cx), of("0.05", "0.0491"));
+        for _ in 0..2 {
+            s.update(cx, |s, cx| s.step_rocket(false, cx));
+        }
+        assert_eq!(now(&s, cx), of("0.0005", "0"), "1 mm");
+        s.update(cx, |s, cx| s.typed("aftradius", "100", cx));
+        assert_eq!(now(&s, cx), of("0.05", "0.0491"));
+        for _ in 0..2 {
+            s.update(cx, |s, cx| s.step_rocket(false, cx));
+        }
+        assert_eq!(now(&s, cx), first, "undo gives the nose back as it was opened");
+        assert!(!first.2);
+    }
+
     /// The weighed mass in the file, the mass without the motor and the mass on the pad.
     fn weighs(s: &Entity<Pilot>, node: &[usize], cx: &mut VisualTestContext) -> (Option<String>, f64, f64) {
         s.read_with(cx, |s, _| {

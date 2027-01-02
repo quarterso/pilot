@@ -106,6 +106,10 @@ impl File {
         let e = self.at(&holder).ok_or("The place for the part was not found.")?;
         let at = at.unwrap_or(e.children.len()).min(e.children.len());
         e.children.insert(at, XMLNode::Element(parsed(&xml)));
+        // An automatic radius behind a new nose or tube is that of another part now.
+        if stage {
+            self.refresh();
+        }
         self.drop_results();
         Ok([holder, vec![at]].concat())
     }
@@ -132,6 +136,10 @@ impl File {
         let Some((last, up)) = node.split_last() else { return Err("The part was not found.".into()) };
         let e = self.at(up).filter(|e| *last < e.children.len()).ok_or("The part was not found.")?;
         e.children.remove(*last);
+        // So it is when a part of the body is gone. One inside a tube has nothing beside it that is automatic.
+        if node.len() == 4 {
+            self.refresh();
+        }
         self.drop_results();
         Ok(())
     }

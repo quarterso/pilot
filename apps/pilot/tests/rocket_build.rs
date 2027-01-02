@@ -92,6 +92,97 @@ fn the_body_keeps_one_part_and_a_new_tube_goes_behind_the_picked_one() {
     assert!(checks.iter().any(|c| c.title == "Step in the body behind Nose"), "{checks:?}");
 }
 
+/// The size of a nose is typed key by key. On the way to 100 mm it is 1 mm wide, and the shoulder came out at 99.0 mm for a bore of
+/// 98.2 mm: the gap was read from the nose of 1 mm.
+#[test]
+fn a_shoulder_keeps_its_gap_while_a_diameter_is_typed() {
+    let mut f = blank();
+    let (nose, tube) = (part(&f, "nose cone").node, part(&f, "body tube").node);
+    let shoulder = |f: &File| f.get(&nose, "aftshoulderradius");
+    // Shown in mm across, and written in m from the middle: 1, 10 and 100 mm.
+    for (typed, fits) in [("0.0005", "0"), ("0.005", "0.0041"), ("0.05", "0.0491"), ("0.0005", "0"), ("0.0208", "0.0199")] {
+        assert!(f.set(&nose, "aftradius", typed));
+        assert_eq!(shoulder(&f).as_deref(), Some(fits), "{typed}");
+    }
+    assert_eq!(text(&f), text(&blank()), "back at the first size, the file is the first one");
+    f.set(&nose, "aftradius", "0.05");
+    f.set(&tube, "radius", "0.05");
+    let checks = pilot::rocket::flown(&f.write().unwrap()).unwrap().4;
+    assert!(!checks.iter().any(|c| c.title.contains("Nose")), "{checks:?}");
+    // A shoulder that somebody else made loose stays as it is at every key, also where the nose is as narrow as the shoulder.
+    let mut f = ork::open(BLANK.replace("<aftshoulderradius>0.0199<", "<aftshoulderradius>0.01<").as_bytes()).unwrap();
+    for typed in ["0.001", "0.0115", "0.115"] {
+        f.set(&nose, "aftradius", typed);
+        assert_eq!(shoulder(&f).as_deref(), Some("0.01"), "{typed}");
+    }
+}
+
+#[test]
+fn a_shoulder_wider_than_the_bore_is_said() {
+    let wide = BLANK.replace(">0.0208</aftradius>", ">0.05</aftradius>").replace(">0.0199</aftshoulderradius>", ">0.0495</aftshoulderradius>").replace("<radius>0.0208<", "<radius>0.05<");
+    let said = |file: &str| pilot::rocket::flown(file.as_bytes()).unwrap().4.into_iter().find(|c| c.title.starts_with("Shoulder")).map(|c| (c.title, c.detail));
+    let (title, detail) = said(&wide).expect("99.0 mm does not go into 98.2 mm");
+    assert_eq!(title, "Shoulder of Nose is too wide");
+    assert!(detail.starts_with("It is 99.00 mm wide, and Body is 98.20 mm wide inside."), "{detail}");
+    // As wide as the bore goes in, and one of no length is not there.
+    assert_eq!(said(BLANK), None);
+    assert_eq!(said(&wide.replace("<aftshoulderlength>0.025<", "<aftshoulderlength>0.0<")), None);
+    // The shoulder at the front of a transition goes into the tube before it.
+    let cone = "<transition><name>Cone</name><length>0.03</length><thickness>0.001</thickness><foreradius>0.0208</foreradius><aftradius>0.015</aftradius><foreshoulderradius>0.0205</foreshoulderradius><foreshoulderlength>0.02</foreshoulderlength></transition>";
+    let (title, detail) = said(&BLANK.replace("</bodytube>", &format!("</bodytube>{cone}"))).expect("41.0 mm does not go into 39.8 mm");
+    assert!(title == "Shoulder of Cone is too wide" && detail.contains("Body is 39.80 mm wide inside"), "{title}: {detail}");
+}
+
+/// OpenRocket writes "auto 0.0208" for a part that is as wide as the one beside it. The number stayed when that one was changed,
+/// so the rocket had a step that is not there.
+#[test]
+fn automatic_radii_go_with_the_part_beside_them() {
+    let tube = |name: &str, radius: &str| format!("<bodytube><name>{name}</name><length>0.1</length><thickness>0.0009</thickness><radius>{radius}</radius></bodytube>");
+    let with = |nose: &str, tubes: &[String]| {
+        let body = BLANK.find("<bodytube>").unwrap()..BLANK.find("</bodytube>").unwrap() + "</bodytube>".len();
+        ork::open(BLANK.replace(&BLANK[body], &tubes.concat()).replace("<aftradius>0.0208<", &format!("<aftradius>{nose}<")).as_bytes()).unwrap()
+    };
+    let at = |f: &File, name: &str| f.rocket().parts.into_iter().find(|p| p.name == name).unwrap_or_else(|| panic!("no {name}")).node;
+    let of = |f: &File, name: &str, field: &str| f.get(&at(f, name), field).unwrap();
+
+    let mut f = with("auto 0.0208", &[tube("A", "0.0208"), tube("B", "auto 0.0208"), tube("C", "auto 0.0208")]);
+    let before = text(&f);
+    let a = at(&f, "A");
+    for typed in ["0.0005", "0.005", "0.05"] {
+        f.set(&a, "radius", typed);
+    }
+    assert_eq!([of(&f, "Nose", "aftradius"), of(&f, "B", "radius"), of(&f, "C", "radius")], ["auto 0.05"; 3]);
+    assert_eq!(of(&f, "Nose", "aftshoulderradius"), "0.0491");
+    let checks = pilot::rocket::flown(&f.write().unwrap()).unwrap().4;
+    assert!(!checks.iter().any(|c| c.title.starts_with("Step") || c.title.starts_with("Shoulder")), "{checks:?}");
+    f.set(&a, "radius", "0.0208");
+    assert_eq!(text(&f), before);
+
+    // A tube takes the width of the part before it, and only without one that of the part behind it.
+    let mut f = with("0.0208", &[tube("A", "auto 0.0208"), tube("B", "0.0208"), tube("C", "auto")]);
+    let b = at(&f, "B");
+    f.set(&b, "radius", "0.03");
+    // An "auto" alone stays alone: an older OpenRocket reads no number behind it.
+    assert_eq!([of(&f, "Nose", "aftradius"), of(&f, "A", "radius"), of(&f, "C", "radius")], ["0.0208", "auto 0.0208", "auto"]);
+    let nose = at(&f, "Nose");
+    f.set(&nose, "aftradius", "0.025");
+    assert_eq!([of(&f, "A", "radius"), of(&f, "B", "radius")], ["auto 0.025", "0.03"]);
+
+    // A part that is added or removed gives an automatic one another neighbour.
+    let cone = "<transition><name>Cone</name><length>0.03</length><thickness>0.001</thickness><foreradius>0.0208</foreradius><aftradius>0.015</aftradius></transition>".to_string();
+    let mut f = with("0.0208", &[tube("A", "0.0208"), cone, tube("C", "auto 0.015"), tube("D", "0.03")]);
+    let (before, cone) = (text(&f), at(&f, "Cone"));
+    // The new tube is as wide as the last one, and stands between the cone and C.
+    let new = f.add("body tube", Some(&cone)).unwrap();
+    assert_eq!([f.get(&new, "radius").unwrap(), of(&f, "C", "radius")], ["0.03", "auto 0.03"]);
+    f.remove(&new).unwrap();
+    assert_eq!(text(&f), before);
+    f.remove(&cone).unwrap();
+    assert_eq!(of(&f, "C", "radius"), "auto 0.0208");
+    let checks = pilot::rocket::flown(&f.write().unwrap()).unwrap().4;
+    assert!(!checks.iter().any(|c| c.title == "Step in the body behind A"), "{checks:?}");
+}
+
 const RSE: &str = r#"<engine-database><engine-list>
 <engine mfg="Test" code="T5" dia="18" len="70" initWt="20" propWt="10" delays="3,5,P">
 <data><eng-data t="0." f="0." m="10."/><eng-data t="0.1" f="10." m="9."/><eng-data t="0.5" f="10." m="1."/><eng-data t="0.6" f="0." m="0."/></data>

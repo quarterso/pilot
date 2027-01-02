@@ -15,7 +15,7 @@ From our own list of the daily and weekly jobs of this field, as of 14 to 16 Dec
 ## What is not proven
 
 - **This is pre-release software, built with Claude Code.** No engineer outside the project is known to have used it for real work. Do not rely on an answer without your own check.
-- This copy was built and its tests were run on 31 December 2026 on Ubuntu under Windows (WSL). It has not been tried by a person on Windows or macOS, and the ten minute try below has not been run on it.
+- This copy was built and its tests were run on 1 January 2027 on Ubuntu under Windows (WSL). It has not been tried by a person on Windows or macOS, and the ten minute try below has not been run on it.
 - **No rocket motor file is included**, because the one we had came without a licence. A design that carries its own thrust curve still flies, and `pilot motor FILE.eng` and `--motors FILE.eng` read your own files. The sample rockets are not flown.
 - Some tests need files that are not in this repository. They were removed, and other tests may fail for the same reason.
 

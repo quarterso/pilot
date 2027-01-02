@@ -119,7 +119,7 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     let n = stages.len();
     let burns: Vec<Burn> = motors.into_iter().zip(&fire).map(|((motor, count, back), t)| Burn { motor, count, back, from: t.unwrap_or(f64::INFINITY) }).collect();
     // The rocket as it is with its first k stages.
-    let combination = |k: usize| Rocket { name: whole.name.clone(), parts: whole.parts.iter().filter(|p| p.node.get(1).is_some_and(|c| stages[..k].iter().any(|s| s.child == *c))).cloned().collect(), mount: None, left_out: vec![] };
+    let combination = |k: usize| Rocket { name: whole.name.clone(), parts: whole.parts.iter().filter(|p| p.node.get(1).is_some_and(|c| stages[..k].iter().any(|s| s.child == *c))).cloned().collect(), mount: None, left_out: vec![], shoulders: vec![] };
     let rockets: Vec<Rocket> = (1..=n).map(combination).collect();
     let doubts: Vec<String> = whole.left_out.iter().filter(|l| *l != MOTORS && *l != STAGES).map(|l| l.trim_end_matches('.').to_string()).collect();
 
